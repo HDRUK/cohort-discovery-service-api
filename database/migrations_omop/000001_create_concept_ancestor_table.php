@@ -6,18 +6,11 @@ use Illuminate\Support\Facades\Schema;
 
 return new class () extends Migration {
     /**
-     * Use the omop connection instead of the default.
-     *
-     * @var string
-     */
-    protected $connection = 'omop';
-
-    /**
      * Run the migrations.
      */
     public function up(): void
     {
-        Schema::connection('omop')->create('concept_ancestor', function (Blueprint $table) {
+        Schema::create('concept_ancestor', function (Blueprint $table) {
             $table->unsignedBigInteger('ancestor_concept_id');
             $table->unsignedBigInteger('descendant_concept_id');
             $table->integer('min_levels_of_separation');
@@ -35,6 +28,6 @@ return new class () extends Migration {
      */
     public function down(): void
     {
-        Schema::connection('omop')->dropIfExists('concept_ancestor');
+        Schema::dropIfExists('concept_ancestor');
     }
 };

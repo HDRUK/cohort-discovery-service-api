@@ -3,13 +3,15 @@
 namespace App\Jobs;
 
 use App\Models\Collection;
+use App\Services\OmopVocabulary\VocabularyLock;
+use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Laravel\Pennant\Feature;
 
-class RefreshLatestDistributionsView implements ShouldQueue
+class RefreshLatestDistributionsView implements ShouldQueue, ShouldBeUniqueUntilProcessing
 {
     use Queueable;
 
@@ -60,7 +62,12 @@ class RefreshLatestDistributionsView implements ShouldQueue
         return sprintf('`%s`.`%s`', $database ?? $this->mysqlDb, $table);
     }
 
-    public function handle(): void
+    public function handle(VocabularyLock $lock): void
+    {
+        $lock->run(fn () => $this->refresh());
+    }
+
+    private function refresh(): void
     {
         $beforeCount = null;
         try {

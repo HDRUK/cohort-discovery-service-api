@@ -1,0 +1,241 @@
+<?php
+
+namespace App\Services\OmopVocabulary;
+
+use App\Exceptions\VocabularyActivationException;
+use App\Models\OmopVocabularyVersion;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+
+class VocabularyDatabaseManager
+{
+    public const MANAGED_TABLES = [
+        'concept',
+        'concept_ancestor',
+        'concept_relationship',
+        'concept_synonym',
+        'vocabulary',
+        'domain',
+        'concept_class',
+        'relationship',
+        'drug_strength',
+    ];
+
+    public const VERSION_CONNECTION = 'omop_version';
+
+    private const MIGRATIONS_PATH = 'database/migrations_omop';
+
+    public function liveDatabase(): string
+    {
+        return config('database.connections.omop.database');
+    }
+
+    public function databaseNameFor(OmopVocabularyVersion $version): string
+    {
+        $cdm = preg_replace('/\D/', '', (string) $version->cdm_version);
+
+        return $this->prefix()."cdm{$cdm}_v{$version->id}";
+    }
+
+    public function newReferenceDatabaseName(): string
+    {
+        return $this->prefix().'schema_reference_'.strtolower(Str::random(8));
+    }
+
+    public function create(string $database): void
+    {
+        $this->assertManageable($database);
+
+        DB::statement(
+            'CREATE DATABASE IF NOT EXISTS '.$this->quote($database).' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+        );
+    }
+
+    public function drop(string $database): void
+    {
+        $this->assertManageable($database);
+
+        DB::statement('DROP DATABASE IF EXISTS '.$this->quote($database));
+    }
+
+    public function migrate(string $database): void
+    {
+        $this->assertManageable($database);
+        $this->connectTo($database);
+
+        $exitCode = Artisan::call('migrate', [
+            '--database' => self::VERSION_CONNECTION,
+            '--path' => self::MIGRATIONS_PATH,
+            '--force' => true,
+        ]);
+
+        DB::purge(self::VERSION_CONNECTION);
+
+        if ($exitCode !== 0) {
+            throw new \RuntimeException("Migrating vocabulary database [{$database}] failed: ".Artisan::output());
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function versionDatabases(): array
+    {
+        return collect(DB::select('SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA'))
+            ->pluck('name')
+            ->filter(fn (string $name) => $this->isVersionDatabaseName($name))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function managedTablesIn(string $database): array
+    {
+        $present = collect(DB::select(
+            'SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = ?',
+            [$database, 'BASE TABLE']
+        ))->pluck('name')->all();
+
+        return array_values(array_intersect(self::MANAGED_TABLES, $present));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function missingTablesIn(string $database): array
+    {
+        return array_values(array_diff(self::MANAGED_TABLES, $this->managedTablesIn($database)));
+    }
+
+    public function releaseOf(string $database): ?string
+    {
+        if (! in_array('vocabulary', $this->managedTablesIn($database), true)) {
+            return null;
+        }
+
+        return DB::table($database.'.vocabulary')->where('vocabulary_id', 'None')->value('vocabulary_version');
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function rowCounts(string $database): array
+    {
+        $counts = [];
+        foreach ($this->managedTablesIn($database) as $table) {
+            $counts[$table] = DB::table($database.'.'.$table)->count();
+        }
+
+        return $counts;
+    }
+
+    public function swap(?string $outgoingDatabase, string $incomingDatabase): void
+    {
+        $live = $this->liveDatabase();
+        $liveTables = $this->managedTablesIn($live);
+
+        if ($liveTables !== [] && $outgoingDatabase === null) {
+            throw new VocabularyActivationException('The live vocabulary has no version to archive it into.');
+        }
+
+        $incomingTables = $this->managedTablesIn($incomingDatabase);
+        if ($incomingTables === []) {
+            throw new VocabularyActivationException("Vocabulary database [{$incomingDatabase}] holds no vocabulary tables.");
+        }
+
+        if ($outgoingDatabase !== null) {
+            $this->assertHoldsNoVocabulary($outgoingDatabase);
+        }
+
+        DB::statement('RENAME TABLE '.implode(', ', array_merge(
+            $this->moves($live, $outgoingDatabase ?? $live, $liveTables),
+            $this->moves($incomingDatabase, $live, $incomingTables)
+        )));
+    }
+
+    public function archiveLiveInto(string $database): void
+    {
+        $live = $this->liveDatabase();
+        $liveTables = $this->managedTablesIn($live);
+
+        if ($liveTables === []) {
+            return;
+        }
+
+        $this->assertHoldsNoVocabulary($database);
+
+        DB::statement('RENAME TABLE '.implode(', ', $this->moves($live, $database, $liveTables)));
+    }
+
+    public function connectTo(string $database): string
+    {
+        config([
+            'database.connections.'.self::VERSION_CONNECTION => array_merge(
+                config('database.connections.omop'),
+                ['database' => $database]
+            ),
+        ]);
+
+        DB::purge(self::VERSION_CONNECTION);
+
+        return self::VERSION_CONNECTION;
+    }
+
+    private function prefix(): string
+    {
+        return config('omop.versions.database_prefix');
+    }
+
+    private function assertManageable(string $database): void
+    {
+        if ($database === $this->liveDatabase()) {
+            throw new InvalidArgumentException("Refusing to manage the live vocabulary database [{$database}] directly.");
+        }
+
+        if (! $this->isVersionDatabaseName($database)) {
+            throw new InvalidArgumentException("[{$database}] is not a vocabulary version database name.");
+        }
+    }
+
+    private function isVersionDatabaseName(string $database): bool
+    {
+        $pattern = '/^'.preg_quote($this->prefix(), '/').'(cdm\d+_v\d+|schema_reference_[a-z0-9]+)$/';
+
+        return preg_match($pattern, $database) === 1;
+    }
+
+    private function assertHoldsNoVocabulary(string $database): void
+    {
+        if ($this->managedTablesIn($database) !== []) {
+            throw new VocabularyActivationException(
+                "Vocabulary database [{$database}] already holds vocabulary tables, so the live tables can't be moved into it."
+            );
+        }
+    }
+
+    /**
+     * @param  list<string>  $tables
+     * @return list<string>
+     */
+    private function moves(string $from, string $to, array $tables): array
+    {
+        return array_map(
+            fn (string $table) => $this->qualified($from, $table).' TO '.$this->qualified($to, $table),
+            $tables
+        );
+    }
+
+    private function qualified(string $database, string $table): string
+    {
+        return $this->quote($database).'.'.$this->quote($table);
+    }
+
+    private function quote(string $identifier): string
+    {
+        return '`'.str_replace('`', '``', $identifier).'`';
+    }
+}
