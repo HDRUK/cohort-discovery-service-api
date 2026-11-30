@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\CustodianController;
 use App\Http\Controllers\Api\V1\CustodianNetworkController;
 use App\Http\Controllers\Api\V1\DistributionController;
 use App\Http\Controllers\Api\V1\OmopController;
+use App\Http\Controllers\Api\V1\OmopVocabularyVersionController;
 use App\Http\Controllers\Api\V1\QueryController;
 use App\Http\Controllers\Api\V1\QueryParserController;
 use App\Http\Controllers\Api\V1\RegressionTestController;
@@ -180,6 +181,11 @@ Route::middleware(['decode.jwt'])->group(function () {
     Route::post('/v1/omop/concepts/search', [OmopController::class, 'searchConcepts']);
 
     Route::get('/v1/term-directory', [TermDirectoryController::class, 'index']);
+
+    Route::get('/v1/admin/omop/vocabulary-versions', [OmopVocabularyVersionController::class, 'index']);
+    Route::get('/v1/admin/omop/vocabulary-versions/{id}', [OmopVocabularyVersionController::class, 'show'])->whereNumber('id');
+    Route::get('/v1/admin/omop/vocabulary-versions/{id}/progress', [OmopVocabularyVersionController::class, 'progress'])->whereNumber('id');
+    Route::post('/v1/admin/omop/vocabulary-versions/{id}/activate', [OmopVocabularyVersionController::class, 'activate'])->whereNumber('id');
 
     Route::post('/v1/parse-query', [QueryParserController::class, 'parse']);
 

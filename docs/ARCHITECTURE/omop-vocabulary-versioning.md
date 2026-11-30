@@ -277,6 +277,11 @@ Progress is bytes done ÷ bytes total, per file and overall.
 
 **Vocabulary versions:** `/v1/admin/omop/vocabulary-versions`
 
+> **Built so far:** `GET /`, `GET /{id}`, `GET /{id}/progress` and `POST /{id}/activate`, in `OmopVocabularyVersionController` with `OmopVocabularyVersionPolicy`; responses are shaped by `VocabularyVersionPresenter`.
+> - **Activate** returns 202 with the version unchanged and `error` cleared, then queues `ActivateVocabularyVersion` as the requesting admin. Clients poll `/progress` until the status is `active` or `error` is set.
+> - **409 codes:** `already_active`, `activation_in_progress`, `not_activatable`.
+> - **Authorisation** is checked before the lookup, so a non-admin gets 403 rather than learning which IDs exist.
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/` | Paginated list |
@@ -339,7 +344,7 @@ Notes on the implementation:
 - **Activation releases the lock before running the refreshes,** because Laravel cache locks aren't re-entrant.
 - **The preflight is relaxed for the baseline.** Rolling back to the baseline skips the "all tables present" and schema checks: it is whatever was live before, and it must stay restorable.
 - **If the status update fails after the swap,** the swap is reversed. If the reversal also fails, a critical log entry records both database names.
-- **There is no activity-log entry yet.** `activated_by` and `activated_at` on the version row are the audit record.
+- **Activation is audited in two places.** An activation requested through the API is logged with the activity logger (`omop_vocabulary`, `processed`, `action: activation_requested`), and the version row records `activated_by` and `activated_at`. CLI activations only set the row fields.
 
 ## 4. Delivery
 
