@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AccessPolicyController;
 use App\Http\Controllers\Api\V1\ApplicationController;
 use App\Http\Controllers\Api\V1\ClickController;
 use App\Http\Controllers\Api\V1\CodeController;
@@ -82,7 +83,11 @@ Route::middleware(['decode.jwt', /*'cbac:admin'*/])->group(function () {
     Route::delete('/v1/custodians/{custodianId}/networks/{networkId}', [CustodianController::class, 'unlinkFromNetwork']);
 
     Route::get('/v1/features', [FeatureController::class, 'index']);
+    Route::get('/v1/features/overrides', [FeatureController::class, 'overrides']);
     Route::put('/v1/features/{name}', [FeatureController::class, 'update']);
+    Route::put('/v1/features/{name}/overrides', [FeatureController::class, 'replaceOverrides']);
+
+    Route::get('/v1/access_policy', [AccessPolicyController::class, 'index']);
 });
 
 
@@ -191,6 +196,7 @@ Route::middleware(['decode.jwt'])->group(function () {
     // Custodian Networks - "public" routes.
     Route::get('/v1/custodian_networks', [CustodianNetworkController::class, 'index']);
     Route::get('/v1/custodian_networks/{id}', [CustodianNetworkController::class, 'show']);
+    Route::get('/v1/custodian_networks/{id}/custodians', [CustodianNetworkController::class, 'custodians']);
 });
 
 Route::prefix('auth')->group(function () {

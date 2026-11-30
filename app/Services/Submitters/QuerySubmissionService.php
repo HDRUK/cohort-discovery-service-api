@@ -6,13 +6,15 @@ use App\Enums\MissingDataTable;
 use App\Models\Collection;
 use App\Models\Query;
 use App\Models\Task;
+use App\Models\User;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Collections\CollectionBacklogLimiter;
+use App\Services\Features\FeatureResolver;
 use App\Support\QueryDefinitionInspector;
 use Carbon\Carbon;
 use DB;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Str;
-use Laravel\Pennant\Feature;
 
 class QuerySubmissionService
 {
@@ -26,17 +28,31 @@ class QuerySubmissionService
         protected QueryDefinitionInspector $inspector,
         protected CollectionBacklogLimiter $backlogLimiter,
         protected ActivityLogger $activityLogger,
+        protected FeatureResolver $featureResolver,
     ) {
     }
 
     public function handle(array $data, int $userId): array
     {
+        $user = User::findOrFail($userId);
+
+        if (! $this->allCollectionsVisibleTo($user, $data['collection_filter'] ?? [])) {
+            $exception = new AuthorizationException('One or more collections are not available to this user.');
+
+            $this->activityLogger->failed('queries', null, $exception, [
+                'user_id' => $user->id,
+                'requested_collection_pids' => $data['collection_filter'],
+            ]);
+
+            throw $exception;
+        }
+
         // Wrapped in a transaction to ensure nothing is orphaned on failure
         // which could prevent the system from functioning properly when
         // this many moving parts are in play (Queries/Tasks/Observers and Jobs).
         //
         try {
-            return DB::transaction(function () use ($data, $userId) {
+            return DB::transaction(function () use ($data, $userId, $user) {
                 // Generate the query
                 $query = Query::create([
                     'pid' => Str::uuid(),
@@ -51,6 +67,7 @@ class QuerySubmissionService
 
                 // Get relevant collections
                 $collections = Collection::query()
+                    ->visibleToUser($user)
                     ->when(! empty($data['collection_filter']), function ($q) use ($data) {
                         $q->whereIn('pid', $data['collection_filter']);
                     })
@@ -60,14 +77,14 @@ class QuerySubmissionService
                 $pendingCounts = $this->backlogLimiter->pendingCountsFor($collections->pluck('id'));
 
                 // Determine, once, whether this query targets the location/death
-                // tables, and whether each is enabled globally via feature flag.
+                // tables, and whether each is enabled for this user via feature flag.
                 $categories = $this->inspector->categoriesUsed($data['definition']);
                 $usesLocation = in_array(MissingDataTable::Location->value, $categories, true)
                     || $this->inspector->usesDemographicLocation($data['definition']);
                 $usesDeath = in_array(MissingDataTable::Death->value, $categories, true)
                     || $this->inspector->usesDemographicDeath($data['definition']);
-                $locationFeatureOn = Feature::active('query-builder-use-location');
-                $deathFeatureOn = Feature::active('query-builder-use-death');
+                $locationFeatureOn = $this->featureResolver->active('query-builder-use-location', $user);
+                $deathFeatureOn = $this->featureResolver->active('query-builder-use-death', $user);
 
                 // Create tasks
                 $tasks = $collections->map(function ($collection) use (
@@ -88,7 +105,7 @@ class QuerySubmissionService
                     ]);
 
                     // Block the task for this collection when it queries a table
-                    // that is disabled globally (feature off) or missing for this
+                    // that is disabled for this user (feature off) or missing for this
                     // collection (flag off) - failing it with a clear reason.
                     $pendingCount = $pendingCounts[$collection->id] ?? 0;
 
@@ -133,6 +150,18 @@ class QuerySubmissionService
                 'task_pids' => null,
             ];
         }
+    }
+
+    private function allCollectionsVisibleTo(User $user, array $collectionPids): bool
+    {
+        if (empty($collectionPids)) {
+            return true;
+        }
+
+        return ! Collection::query()
+            ->whereIn('pid', $collectionPids)
+            ->whereNotIn('collections.id', Collection::query()->visibleToUser($user)->select('collections.id'))
+            ->exists();
     }
 
     private function recordBacklogBlock(Collection $collection, Query $query, int $pendingCount): void
