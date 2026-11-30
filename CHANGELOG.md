@@ -1,3 +1,19 @@
+## [1.19.0](https://github.com/HDRUK/cohort-discovery-service-api/compare/v1.18.1...v1.19.0) (2026-11-30)
+
+### ✨ Features
+
+* **DP-1204:** list a network's custodians, paged and searchable (#381) ([235ae6d](https://github.com/HDRUK/cohort-discovery-service-api/commit/235ae6d505cc17187716ed454c2530830abc82f3)), closes [DP-1204](undefinedDP-1204)
+* **DP-1261:** expose which memberships an IdP manages (#367) ([6cc151a](https://github.com/HDRUK/cohort-discovery-service-api/commit/6cc151a5f556b3e0aae3ca32cab3f08617472b55)), closes [DP-1261](undefinedDP-1261)
+* **DP-1277:** scoped feature flag overrides built on Pennant (#377) ([b1c14a6](https://github.com/HDRUK/cohort-discovery-service-api/commit/b1c14a6b3f6dba148acf5692e022f8a294ba4175)), closes [DP-1277](undefinedDP-1277)
+* **DP-1278:** enforce collection visibility on query submission (#370) ([14992b6](https://github.com/HDRUK/cohort-discovery-service-api/commit/14992b6cf7f7bd52814d9d798e62b3f3d3799f89)), closes [DP-1278](undefinedDP-1278)
+
+### 🐛 Bug Fixes
+
+* **DP-1125:** return null demographics age when no age is given (#374) ([1911d5e](https://github.com/HDRUK/cohort-discovery-service-api/commit/1911d5ed632ae848c3b9444755c30959af6cb103)), closes [DP-1125](undefinedDP-1125)
+* **DP-1276:** use ClaimTrust enum in DecodeJwtIntegratedTest (#369) ([bd85e06](https://github.com/HDRUK/cohort-discovery-service-api/commit/bd85e068ef8c42026b6f190babcf4cae17a6a14c)), closes [DP-1276](undefinedDP-1276)
+* **DP-1283:** authorise Horizon with HTTP Basic instead of a query key (#373) ([0091af4](https://github.com/HDRUK/cohort-discovery-service-api/commit/0091af4013bc5bb5474bd5dd6f4a89ea9142eb65)), closes [DP-1283](undefinedDP-1283)
+* **DP-1284:** ignore empty concept scans in collection details (#375) ([4f25e28](https://github.com/HDRUK/cohort-discovery-service-api/commit/4f25e28a8aaa1f62897af38562a02a03d0f7b0c8)), closes [DP-1284](undefinedDP-1284)
+
 ## [1.18.1](https://github.com/HDRUK/cohort-discovery-service-api/compare/v1.18.0...v1.18.1) (2026-11-23)
 
 ### 🐛 Bug Fixes
