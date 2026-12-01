@@ -37,6 +37,14 @@ class VocabularyFileCatalogue
     private const CPT4_FILE = 'concept_cpt4.csv';
 
     /**
+     * @return list<string>
+     */
+    public function requiredTables(): array
+    {
+        return array_values(array_diff(array_keys(self::COLUMNS), self::OPTIONAL_TABLES));
+    }
+
+    /**
      * @param  list<array{name: string, size_bytes: int}>  $files
      * @return list<array{name: string, size_bytes: int, table: ?string, status: string, reason: ?string}>
      */
@@ -62,11 +70,10 @@ class VocabularyFileCatalogue
     public function missingRequiredFiles(array $describedFiles): array
     {
         $present = array_column($describedFiles, 'table');
-        $required = array_diff(array_keys(self::COLUMNS), self::OPTIONAL_TABLES);
 
         return array_values(array_map(
             fn (string $table) => strtoupper($table).'.csv',
-            array_diff($required, $present)
+            array_diff($this->requiredTables(), $present)
         ));
     }
 

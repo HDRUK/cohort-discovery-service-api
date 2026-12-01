@@ -16,6 +16,7 @@ use App\Models\OmopVocabularyConceptImpact;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Activity\ActivityLogger;
+use App\Services\OmopVocabulary\LiveVocabularyStatus;
 use App\Services\OmopVocabulary\VocabularyFileStore;
 use App\Services\OmopVocabulary\VocabularyImportCoordinator;
 use App\Services\OmopVocabulary\VocabularyImportStarter;
@@ -56,6 +57,13 @@ class OmopVocabularyVersionController extends Controller
             ->through(fn (OmopVocabularyVersion $version) => $this->presenter->present($version));
 
         return $this->OKResponse($versions);
+    }
+
+    public function liveStatus(LiveVocabularyStatus $liveStatus): JsonResponse
+    {
+        $this->authorize('viewAny', OmopVocabularyVersion::class);
+
+        return $this->OKResponse($liveStatus->describe());
     }
 
     public function show(int $id): JsonResponse

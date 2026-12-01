@@ -10,7 +10,8 @@ class BaselineVocabularyRegistrar
 {
     public function __construct(
         private VocabularyDatabaseManager $manager,
-        private OmopSchemaInspector $inspector
+        private OmopSchemaInspector $inspector,
+        private LiveVocabularyStatus $liveStatus
     ) {
     }
 
@@ -27,6 +28,10 @@ class BaselineVocabularyRegistrar
         }
 
         $schemaDifferences = $this->inspector->differences($live);
+        $warnings = array_values(array_filter([
+            $schemaDifferences === [] ? null : ['code' => 'schema_mismatch', 'details' => $schemaDifferences],
+            $this->liveStatus->incompleteTablesWarning($live),
+        ]));
 
         return OmopVocabularyVersion::create([
             'label' => 'Baseline',
@@ -36,9 +41,7 @@ class BaselineVocabularyRegistrar
             'database_name' => $live,
             'athena_release' => $this->manager->releaseOf($live),
             'row_counts' => $this->manager->rowCounts($live),
-            'warnings' => $schemaDifferences === []
-                ? null
-                : [['code' => 'schema_mismatch', 'details' => $schemaDifferences]],
+            'warnings' => $warnings === [] ? null : $warnings,
             'activated_at' => now(),
         ]);
     }

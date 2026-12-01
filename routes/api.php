@@ -198,6 +198,7 @@ Route::middleware(['decode.jwt'])->group(function () {
     Route::get('/v1/admin/omop/vocabulary-versions/{id}/changes', [OmopVocabularyVersionController::class, 'changes'])->whereNumber('id');
     Route::get('/v1/admin/omop/vocabulary-versions/{id}/impact', [OmopVocabularyVersionController::class, 'impact'])->whereNumber('id');
     Route::get('/v1/admin/omop/unknown-concepts', [OmopUnknownConceptController::class, 'index']);
+    Route::get('/v1/admin/omop/vocabulary-status', [OmopVocabularyVersionController::class, 'liveStatus']);
 
     Route::post('/v1/parse-query', [QueryParserController::class, 'parse']);
 

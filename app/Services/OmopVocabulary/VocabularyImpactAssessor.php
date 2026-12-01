@@ -113,11 +113,13 @@ class VocabularyImpactAssessor
         $droppedVocabularyInUse = collect($warnings)
             ->contains(fn (array $warning) => $warning['code'] === 'vocabulary_dropped' && ($warning['used_in_data'] ?? false));
 
+        $incompleteTables = collect($warnings)->contains(fn (array $warning) => $warning['code'] === 'incomplete_tables');
+
         return [
             'high' => $bySeverity->get('high', 0),
             'medium' => $bySeverity->get('medium', 0),
             'low' => $bySeverity->get('low', 0),
-            'requires_impact_confirmation' => $bySeverity->get('high', 0) > 0 || $droppedVocabularyInUse,
+            'requires_impact_confirmation' => $bySeverity->get('high', 0) > 0 || $droppedVocabularyInUse || $incompleteTables,
         ];
     }
 }

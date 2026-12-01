@@ -11,7 +11,8 @@ class VocabularyVersionFinaliser
 {
     public function __construct(
         private VocabularyDatabaseManager $manager,
-        private VocabularyImportCoordinator $coordinator
+        private VocabularyImportCoordinator $coordinator,
+        private LiveVocabularyStatus $liveStatus
     ) {
     }
 
@@ -55,8 +56,13 @@ class VocabularyVersionFinaliser
     {
         $warnings = array_values(array_filter(
             $version->warnings ?? [],
-            fn (array $warning) => $warning['code'] !== 'malformed_rows'
+            fn (array $warning) => ! in_array($warning['code'], ['malformed_rows', 'incomplete_tables'], true)
         ));
+
+        $incomplete = $this->liveStatus->incompleteTablesWarning($version->database_name);
+        if ($incomplete !== null) {
+            $warnings[] = $incomplete;
+        }
 
         $malformed = (int) $version->chunks()->sum('malformed_rows');
         if ($malformed > 0) {

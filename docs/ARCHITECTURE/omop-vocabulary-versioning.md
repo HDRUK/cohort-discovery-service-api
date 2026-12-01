@@ -397,6 +397,15 @@ Imports now run two more phases after `finalise`: `delta`, then `impact`. The ve
 | Distribution concepts the live vocabulary doesn't know, rebuilt with every materialised refresh | `RefreshLatestDistributionsView::materialiseUnknownConcepts()`, table `distribution_unknown_concepts` |
 | Endpoints `GET /{id}/vocabularies`, `/{id}/changes`, `/{id}/impact`, `GET /v1/admin/omop/unknown-concepts`; `unknown_concepts` count on the active version | `OmopVocabularyVersionController`, `OmopUnknownConceptController`, `VocabularyVersionPresenter` |
 
+**No or partial vocabulary data.** An environment may have no vocabulary at all, or only some tables (older environments loaded just `concept` and `concept_ancestor`). This is handled as follows:
+
+- **`GET /v1/admin/omop/vocabulary-status`** (`LiveVocabularyStatus`) reports the live vocabulary as `empty` (no `concept` table or no concepts), `partial` (a required table missing or empty; `drug_strength` is optional) or `complete`. It also returns the missing and empty tables, the active version, whether an import or activation is in progress, and `can_append`.
+- **The baseline** is still registered whenever any vocabulary table exists, so a partial live vocabulary stays restorable. It now carries an `incomplete_tables` warning alongside any `schema_mismatch`.
+- **Every finalised version** gets an `incomplete_tables` warning if a required table is missing or empty, for example a header-only file. That warning makes `requires_impact_confirmation` true.
+- **The delta** treats a live database without `concept` as empty: every incoming concept is `added`, nothing is `removed`, and no vocabulary is reported as dropped.
+- **Append with nothing to append onto** returns 422 `no_base_available`, pointing the admin at a fresh import.
+- **Activating into an empty live database** needs no baseline: the swap moves the version's tables in and archives nothing.
+
 **Outstanding before PR 3 can merge:**
 
 - **Tests.** None written. A local smoke import reached `ready` with a delta and impact, and the new endpoints were exercised by hand.

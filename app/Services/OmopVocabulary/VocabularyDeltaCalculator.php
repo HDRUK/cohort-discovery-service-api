@@ -39,10 +39,14 @@ class VocabularyDeltaCalculator
 
         OmopVocabularyConceptChange::where('version_id', $id)->delete();
 
-        $this->insertPresenceChanges($id, $live, $incoming);
-        $this->insertFieldChanges($id, $live, $incoming);
-        $this->insertValidityChanges($id, $live, $incoming);
-        $this->attachReplacements($version);
+        if ($this->liveHasConcepts()) {
+            $this->insertPresenceChanges($id, $live, $incoming);
+            $this->insertFieldChanges($id, $live, $incoming);
+            $this->insertValidityChanges($id, $live, $incoming);
+            $this->attachReplacements($version);
+        } else {
+            $this->insertEverythingAsAdded($id, $incoming);
+        }
 
         $dropped = $this->droppedVocabularies($version);
 
@@ -54,6 +58,21 @@ class VocabularyDeltaCalculator
         ]);
 
         $this->coordinator->completePhase($version, OmopVocabularyImportPhase::DELTA);
+    }
+
+    private function liveHasConcepts(): bool
+    {
+        return in_array('concept', $this->manager->managedTablesIn($this->manager->liveDatabase()), true);
+    }
+
+    private function insertEverythingAsAdded(int $id, string $incoming): void
+    {
+        DB::statement(
+            'INSERT INTO '.self::CHANGES_TABLE.' '.self::COLUMNS."
+             SELECT ?, n.concept_id, n.concept_name, n.vocabulary_id, n.domain_id, 'added', NULL
+             FROM {$incoming} n",
+            [$id]
+        );
     }
 
     private function insertPresenceChanges(int $id, string $live, string $incoming): void
@@ -222,6 +241,10 @@ class VocabularyDeltaCalculator
 
     private function liveConceptCounts(): array
     {
+        if (! $this->liveHasConcepts()) {
+            return [];
+        }
+
         return DB::table($this->manager->liveDatabase().'.concept')
             ->selectRaw('vocabulary_id, COUNT(*) AS total')
             ->groupBy('vocabulary_id')

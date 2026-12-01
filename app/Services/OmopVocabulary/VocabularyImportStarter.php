@@ -123,6 +123,13 @@ class VocabularyImportStarter
             $base = OmopVocabularyVersion::find($baseVersionId);
         }
 
+        if ($base === null && $baseVersionId === null) {
+            throw new VocabularyImportException(
+                'There is no vocabulary to append onto yet. Run a fresh import of a full Athena release first.',
+                'no_base_available'
+            );
+        }
+
         if ($base === null || ! $base->status->canBeBase() || $base->database_name === null) {
             throw new VocabularyImportException('Append needs a base version that is ready, active or archived.', 'invalid_base');
         }

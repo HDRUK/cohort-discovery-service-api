@@ -171,6 +171,27 @@ class VocabularyDatabaseManager
         ))->pluck('name')->all();
     }
 
+    public function hasRows(string $database, string $table): bool
+    {
+        return DB::table($database.'.'.$table)->exists();
+    }
+
+    /**
+     * @param  list<string>  $requiredTables
+     * @return array{missing: list<string>, empty: list<string>}
+     */
+    public function incompleteTablesIn(string $database, array $requiredTables): array
+    {
+        $present = $this->managedTablesIn($database);
+        $missing = array_values(array_diff($requiredTables, $present));
+        $empty = array_values(array_filter(
+            array_intersect($requiredTables, $present),
+            fn (string $table) => ! $this->hasRows($database, $table)
+        ));
+
+        return ['missing' => $missing, 'empty' => $empty];
+    }
+
     public function estimatedRowsOf(string $database, string $table): int
     {
         return (int) DB::table('information_schema.TABLES')
