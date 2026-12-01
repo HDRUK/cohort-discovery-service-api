@@ -7,6 +7,7 @@ use App\Enums\OmopVocabularyImportPhase;
 use App\Enums\OmopVocabularyLoadMethod;
 use App\Enums\OmopVocabularyVersionSource;
 use App\Enums\OmopVocabularyVersionStatus;
+use App\Exceptions\InvalidVocabularyStatusTransition;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -63,6 +64,20 @@ class OmopVocabularyVersion extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('status', OmopVocabularyVersionStatus::ACTIVE);
+    }
+
+    public function transitionTo(OmopVocabularyVersionStatus $to, array $attributes = []): void
+    {
+        if (! $this->status->canTransitionTo($to)) {
+            throw new InvalidVocabularyStatusTransition($this->id, $this->status, $to);
+        }
+
+        $this->update(array_merge($attributes, ['status' => $to]));
+    }
+
+    public function scopeAllowedToBecome(Builder $query, OmopVocabularyVersionStatus $to): Builder
+    {
+        return $query->whereIn('status', OmopVocabularyVersionStatus::allowedBefore($to));
     }
 
     public static function appendIsCopying(): bool

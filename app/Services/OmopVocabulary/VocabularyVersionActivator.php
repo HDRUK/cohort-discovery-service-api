@@ -71,7 +71,7 @@ class VocabularyVersionActivator
         $incomingDatabase = $target->database_name;
         $outgoingDatabase = $outgoing !== null ? $this->manager->databaseNameFor($outgoing) : null;
 
-        $target->update(['status' => OmopVocabularyVersionStatus::ACTIVATING]);
+        $target->transitionTo(OmopVocabularyVersionStatus::ACTIVATING);
 
         try {
             if ($outgoingDatabase !== null) {
@@ -80,21 +80,19 @@ class VocabularyVersionActivator
 
             $this->manager->swap($outgoingDatabase, $incomingDatabase);
         } catch (Throwable $e) {
-            $target->update(['status' => $previousStatus]);
+            $target->refresh()->transitionTo($previousStatus);
 
             throw $e;
         }
 
         try {
             DB::transaction(function () use ($target, $outgoing, $outgoingDatabase, $activatedBy) {
-                $outgoing?->update([
-                    'status' => OmopVocabularyVersionStatus::ARCHIVED,
+                $outgoing?->transitionTo(OmopVocabularyVersionStatus::ARCHIVED, [
                     'database_name' => $outgoingDatabase,
                     'deactivated_at' => now(),
                 ]);
 
-                $target->update([
-                    'status' => OmopVocabularyVersionStatus::ACTIVE,
+                $target->transitionTo(OmopVocabularyVersionStatus::ACTIVE, [
                     'database_name' => $this->manager->liveDatabase(),
                     'activated_by' => $activatedBy,
                     'activated_at' => now(),
@@ -104,7 +102,7 @@ class VocabularyVersionActivator
             });
         } catch (Throwable $e) {
             $this->undoSwap($incomingDatabase, $outgoingDatabase, $e);
-            $target->update(['status' => $previousStatus]);
+            $target->refresh()->transitionTo($previousStatus);
 
             throw $e;
         }

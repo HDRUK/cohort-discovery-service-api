@@ -25,7 +25,7 @@ class VocabularyImportCoordinator
 
     public function queue(OmopVocabularyVersion $version): void
     {
-        $version->update(['status' => OmopVocabularyVersionStatus::QUEUED, 'error' => null]);
+        $version->transitionTo(OmopVocabularyVersionStatus::QUEUED, ['error' => null]);
 
         RunVocabularyImport::dispatch($version->id);
     }
@@ -33,7 +33,7 @@ class VocabularyImportCoordinator
     public function run(OmopVocabularyVersion $version): void
     {
         $claimed = OmopVocabularyVersion::whereKey($version->id)
-            ->where('status', OmopVocabularyVersionStatus::QUEUED)
+            ->allowedToBecome(OmopVocabularyVersionStatus::IMPORTING)
             ->update(['status' => OmopVocabularyVersionStatus::IMPORTING]);
 
         if ($claimed !== 1) {
@@ -89,7 +89,7 @@ class VocabularyImportCoordinator
     public function fail(int $versionId, string $message): void
     {
         OmopVocabularyVersion::whereKey($versionId)
-            ->whereIn('status', [OmopVocabularyVersionStatus::QUEUED, OmopVocabularyVersionStatus::IMPORTING])
+            ->allowedToBecome(OmopVocabularyVersionStatus::FAILED)
             ->update(['status' => OmopVocabularyVersionStatus::FAILED, 'error' => $message]);
     }
 
@@ -113,7 +113,7 @@ class VocabularyImportCoordinator
     {
         $wasUploading = $version->status === OmopVocabularyVersionStatus::UPLOADING;
 
-        $version->update(['status' => OmopVocabularyVersionStatus::CANCELLED, 'phase' => null]);
+        $version->transitionTo(OmopVocabularyVersionStatus::CANCELLED, ['phase' => null]);
 
         $this->dropDatabase($version);
 

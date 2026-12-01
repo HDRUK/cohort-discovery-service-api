@@ -235,6 +235,22 @@ There is no separate index step. Indexes come from the DDL and are built as rows
 | Warnings and errors | `warnings` (json: skipped CPT4, mixed release, schema differences, dropped vocabularies), `error` |
 | Audit | `created_by` (null for CLI unless `--user`), `activated_by`, `activated_at`, `deactivated_at`, timestamps |
 
+**Allowed status changes.** `OmopVocabularyVersionStatus::allowedNext()` is the single list of which changes are allowed:
+
+| From | To |
+|---|---|
+| `uploading` | `queued`, `cancelled` |
+| `queued` | `importing`, `failed`, `cancelled` |
+| `importing` | `ready`, `failed`, `cancelled` |
+| `ready` | `activating` |
+| `activating` | `active`, `archived`, or back to `ready` if the swap fails |
+| `active` | `archived` |
+| `archived` | `activating` (rollback) |
+| `failed` | `queued` (retry), `cancelled` |
+| `cancelled` | nothing |
+
+Every status write goes through it. When a single model is changing, `OmopVocabularyVersion::transitionTo()` throws `InvalidVocabularyStatusTransition` on a change that isn't allowed. Writes that several workers can race on use a conditional update instead, scoped by `allowedToBecome($to)`, which limits it to the statuses allowed to move to `$to`, so the database decides the winner. `canBeActivated()` and `canBeCancelled()` are read from the same map. This is used instead of `hdruk/laravel-model-states` (which only `Collection` uses): that package keeps state in separate polymorphic tables, and its `setState` can't do a conditional update.
+
 **`omop_vocabulary_import_chunks`**
 
 | Columns |
