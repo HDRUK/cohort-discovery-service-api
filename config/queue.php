@@ -72,6 +72,15 @@ return [
             'after_commit' => false,
         ],
 
+        'redis-vocabulary' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => env('OMOP_VOCABULARY_QUEUE', 'vocabulary'),
+            'retry_after' => (int) env('OMOP_VOCABULARY_QUEUE_RETRY_AFTER', 660),
+            'block_for' => null,
+            'after_commit' => false,
+        ],
+
     ],
 
     /*

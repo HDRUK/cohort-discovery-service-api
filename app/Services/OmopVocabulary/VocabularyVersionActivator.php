@@ -58,6 +58,12 @@ class VocabularyVersionActivator
             );
         }
 
+        if (OmopVocabularyVersion::appendIsCopying()) {
+            throw new VocabularyActivationException(
+                'An append import is copying its base version. Activate once it has finished copying.'
+            );
+        }
+
         $outgoing = $this->registrar->ensure();
         $this->preflight($target, $outgoing);
 

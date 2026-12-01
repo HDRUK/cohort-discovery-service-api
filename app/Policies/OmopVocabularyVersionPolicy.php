@@ -16,4 +16,9 @@ class OmopVocabularyVersionPolicy
     {
         return $user->hasRole('admin');
     }
+
+    public function manage(User $user): bool
+    {
+        return $user->hasRole('admin');
+    }
 }

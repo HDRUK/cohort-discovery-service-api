@@ -4,10 +4,12 @@ namespace App\Services\OmopVocabulary;
 
 use App\Exceptions\VocabularyActivationException;
 use App\Models\OmopVocabularyVersion;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use PDO;
 
 class VocabularyDatabaseManager
 {
@@ -24,6 +26,8 @@ class VocabularyDatabaseManager
     ];
 
     public const VERSION_CONNECTION = 'omop_version';
+
+    public const IMPORT_CONNECTION = 'omop_import';
 
     private const MIGRATIONS_PATH = 'database/migrations_omop';
 
@@ -133,6 +137,69 @@ class VocabularyDatabaseManager
         return $counts;
     }
 
+    /**
+     * @return list<string>
+     */
+    public function columnsOf(string $database, string $table): array
+    {
+        return collect(DB::select(
+            'SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION',
+            [$database, $table]
+        ))->pluck('name')->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function nullableColumnsOf(string $database, string $table): array
+    {
+        return collect(DB::select(
+            'SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND IS_NULLABLE = ?',
+            [$database, $table, 'YES']
+        ))->pluck('name')->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function primaryKeyOf(string $database, string $table): array
+    {
+        return collect(DB::select(
+            "SELECT COLUMN_NAME AS name FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = 'PRIMARY' ORDER BY SEQ_IN_INDEX",
+            [$database, $table]
+        ))->pluck('name')->all();
+    }
+
+    public function estimatedRowsOf(string $database, string $table): int
+    {
+        return (int) DB::table('information_schema.TABLES')
+            ->where('TABLE_SCHEMA', $database)
+            ->where('TABLE_NAME', $table)
+            ->value('TABLE_ROWS');
+    }
+
+    public function importConnection(): Connection
+    {
+        $name = self::IMPORT_CONNECTION;
+
+        if (config("database.connections.{$name}") === null) {
+            $connection = config('database.connections.'.config('database.default'));
+            $connection['options'][PDO::MYSQL_ATTR_LOCAL_INFILE] = true;
+
+            config(["database.connections.{$name}" => $connection]);
+        }
+
+        return DB::connection($name);
+    }
+
+    public function localInfileEnabled(): bool
+    {
+        $setting = $this->importConnection()->selectOne("SHOW VARIABLES LIKE 'local_infile'");
+
+        return strtoupper((string) ($setting->Value ?? '')) === 'ON';
+    }
+
     public function swap(?string $outgoingDatabase, string $incomingDatabase): void
     {
         $live = $this->liveDatabase();
@@ -229,12 +296,12 @@ class VocabularyDatabaseManager
         );
     }
 
-    private function qualified(string $database, string $table): string
+    public function qualified(string $database, string $table): string
     {
         return $this->quote($database).'.'.$this->quote($table);
     }
 
-    private function quote(string $identifier): string
+    public function quote(string $identifier): string
     {
         return '`'.str_replace('`', '``', $identifier).'`';
     }

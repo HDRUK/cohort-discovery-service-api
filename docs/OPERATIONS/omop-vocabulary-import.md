@@ -1,6 +1,6 @@
 # Importing, activating and rolling back the OMOP vocabulary
 
-> **Status: partly available (DP-1280).** Activation, rollback, `app:omop-vocabulary-list` and `app:omop-vocabulary-check-schema` exist now (sections 6–8). Importing into a new version (sections 1–5) and the portal pages do not exist yet. Until they ship, `app:import-omop-vocabs` still **truncates the live tables**. Don't run it against a live environment without a maintenance window. The design is in [`docs/ARCHITECTURE/omop-vocabulary-versioning.md`](../ARCHITECTURE/omop-vocabulary-versioning.md).
+> **Status: partly available (DP-1280).** Activation, rollback, `app:omop-vocabulary-list` and `app:omop-vocabulary-check-schema` exist (sections 6–8). Importing into a new version (sections 1–4) exists as an **untested proof of concept**: `app:import-omop-vocabs` now builds a version and never touches the live tables. The review tabs in section 5 and the portal pages are not built yet, and portal uploads need the infra changes for signed URLs. The design is in [`docs/ARCHITECTURE/omop-vocabulary-versioning.md`](../ARCHITECTURE/omop-vocabulary-versioning.md).
 
 ## How it works
 

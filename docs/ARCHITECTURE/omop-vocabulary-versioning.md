@@ -1,6 +1,6 @@
 # OMOP vocabulary versioning (DP-1280)
 
-> **Status: partly built.** PR 1 (versioning core) is implemented: versioned databases, the baseline version, schema conformance checks, atomic activation and rollback, and the refreshes that follow. The import pipeline, review and browse endpoints (PRs 2–4) are still design. This document reviews how the OMOP central vocabulary is stored today and describes the planned replacement: versioned imports, zero-downtime activation and rollback, review before going live, and an admin browser. The step-by-step procedure for operators is in [`docs/OPERATIONS/omop-vocabulary-import.md`](../OPERATIONS/omop-vocabulary-import.md).
+> **Status: partly built.** PR 1 (versioning core) is implemented: versioned databases, the baseline version, schema conformance checks, atomic activation and rollback, and the refreshes that follow. PR 2 (the import pipeline) is built as an **untested proof of concept**; see [section 3a](#3a-what-pr-2-built-poc). Review and browse (PRs 3–4) are still design. This document reviews how the OMOP central vocabulary is stored today and describes the planned replacement: versioned imports, zero-downtime activation and rollback, review before going live, and an admin browser. The step-by-step procedure for operators is in [`docs/OPERATIONS/omop-vocabulary-import.md`](../OPERATIONS/omop-vocabulary-import.md).
 
 ## Terms
 
@@ -230,7 +230,7 @@ There is no separate index step. Indexes come from the DDL and are built as rows
 | Identity and lineage | `id`, `label`, `mode` (`fresh`/`append`), `base_version_id`, `rerun_of_version_id`, `source` (`upload`/`cli`/`baseline`) |
 | Storage | `cdm_version`, `database_name`, `source_disk`, `source_prefix`, `files` (json: name, bytes, recognised or skipped) |
 | Options | `options` (json: `chunk_size_mb`, `load_concurrency`), `load_method` (`bulk`/`stream`) |
-| Status | `status`: `draft → uploading → queued → importing → ready → activating → active → archived`, or `failed`/`cancelled` |
+| Status | `status`: `uploading → queued → importing → ready → activating → active → archived`, or `failed`/`cancelled` |
 | Content | `athena_release`, `vocabularies` (json), `row_counts` (json), `delta_summary`, `impact_summary` |
 | Warnings and errors | `warnings` (json: skipped CPT4, mixed release, schema differences, dropped vocabularies), `error` |
 | Audit | `created_by` (null for CLI unless `--user`), `activated_by`, `activated_at`, `deactivated_at`, timestamps |
@@ -277,9 +277,11 @@ Progress is bytes done ÷ bytes total, per file and overall.
 
 **Vocabulary versions:** `/v1/admin/omop/vocabulary-versions`
 
-> **Built so far:** `GET /`, `GET /{id}`, `GET /{id}/progress` and `POST /{id}/activate`, in `OmopVocabularyVersionController` with `OmopVocabularyVersionPolicy`; responses are shaped by `VocabularyVersionPresenter`.
+> **Built so far:** `GET /`, `POST /`, `GET /{id}`, `GET /{id}/progress`, `GET /{id}/chunks`, `POST /{id}/complete-upload`, `/cancel`, `/retry`, `/rerun`, `/activate` and `DELETE /{id}`, in `OmopVocabularyVersionController` with `OmopVocabularyVersionPolicy` (`viewAny`, `activate`, `manage`); responses are shaped by `VocabularyVersionPresenter`.
 > - **Activate** returns 202 with the version unchanged and `error` cleared, then queues `ActivateVocabularyVersion` as the requesting admin. Clients poll `/progress` until the status is `active` or `error` is set.
-> - **409 codes:** `already_active`, `activation_in_progress`, `not_activatable`.
+> - **409 codes:** `already_active`, `activation_in_progress`, `import_copying`, `not_activatable`, `not_uploading`, `not_cancellable`, `not_retryable`, `not_rerunnable`, `files_expired`, `not_deletable`.
+> - **422 codes** from the import starter: `missing_files`, `no_vocabulary_files`, `duplicate_files`, `invalid_base`, and `upload_incomplete` from complete-upload.
+> - **Delete** is allowed for `ready`, `archived`, `failed` and `cancelled` versions.
 > - **Authorisation** is checked before the lookup, so a non-admin gets 403 rather than learning which IDs exist.
 
 | Method | Path | Purpose |
@@ -345,6 +347,40 @@ Notes on the implementation:
 - **The preflight is relaxed for the baseline.** Rolling back to the baseline skips the "all tables present" and schema checks: it is whatever was live before, and it must stay restorable.
 - **If the status update fails after the swap,** the swap is reversed. If the reversal also fails, a critical log entry records both database names.
 - **Activation is audited in two places.** An activation requested through the API is logged with the activity logger (`omop_vocabulary`, `processed`, `action: activation_requested`), and the version row records `activated_by` and `activated_at`. CLI activations only set the row fields.
+
+## 3a. What PR 2 built (POC)
+
+PR 2 is a proof of concept. The code is complete enough for the FE to build against and for a local CLI import to run end to end, but it is **not tested to merge standard**.
+
+| Piece | Where |
+|---|---|
+| Statuses `uploading`, `queued`, `importing`, `failed`, `cancelled`; phases `plan`, `copy`, `load`, `finalise`; modes; load methods | `app/Enums/OmopVocabulary*` |
+| Import columns on versions (mode, lineage, phase, files, options, load method, per-vocabulary counts) and the chunk ledger | migrations `2026_12_02_100000`, `2026_12_02_100001`; `OmopVocabularyImportChunk` |
+| Queue `vocabulary` on Redis connection `redis-vocabulary` (`retry_after` 660), Horizon `supervisor-vocabulary` (timeout 600, 256MB) | `config/queue.php`, `config/horizon.php`, `config/omop.php` (`imports.*`) |
+| File recognition, header checks, CPT4 and metadata skipping | `VocabularyFileCatalogue` |
+| Uploaded files on the configured disk; signed PUT URLs and byte-range reads on GCS, `fseek` locally | `VocabularyFileStore` |
+| Byte-range line splitting: a chunk owns every line that starts inside its range | `VocabularyChunkReader` |
+| Loading a chunk with `LOAD DATA LOCAL` or batched inserts, malformed-row counting, append staging and merge; rows and the chunk's `done` mark commit together | `VocabularyChunkLoader`, `VocabularyChunkLedger` |
+| Append: copying the base version by key range | `VocabularyBaseCopier` |
+| Planning, phase advance, failure, retry (with re-splitting), cancel, delete | `VocabularyImportPlanner`, `VocabularyImportCoordinator`, `VocabularyVersionFinaliser` |
+| Jobs | `RunVocabularyImport`, `ProcessVocabularyImportChunk` (with `LimitVocabularyImportConcurrency`), `FinaliseVocabularyVersion` |
+| Creating versions from the portal, the CLI or a re-run | `VocabularyImportStarter` |
+| CLI | `app:import-omop-vocabs` rewritten: uploads, queues and never touches live |
+| Activation refused while an append is copying its base | `VocabularyVersionActivator`, `OmopVocabularyVersion::appendIsCopying()` |
+
+**Outstanding before PR 2 can merge:**
+
+- **Tests.** `tests/Feature/OmopVocabularyImportTest.php` covers the pipeline but hasn't had a clean run: the two fresh-import cases failed on their last run and haven't been investigated. Endpoint and CLI tests don't exist yet.
+- **GCS paths have never run.** Signed upload URLs (`signBlob` on Cloud Run) and HTTP Range reads exist only in `VocabularyFileStore` and need trying in dev against the real bucket.
+- **The infra PR.** `roles/iam.serviceAccountTokenCreator` for the API service account, bucket CORS and the 30-day lifecycle rule (section 2.7).
+- **Full-size performance.** Only small fixtures have been loaded. Timings, load method and database size for the real Feb-2026 export still need recording in the runbook.
+- **The stack repo's `vocab-import.sh`** still passes the removed `--truncate`, `--bulk`, `--create-schema`, `--clean-file` and `--table` options.
+
+**Behaviour to know about:**
+
+- **Empty fields load as NULL** for nullable columns. The importer this replaces loaded `''`, so baseline data still holds `''` where new versions hold NULL. Comparisons between them must normalise with `NULLIF(x, '')`.
+- **The import connection** (`omop_import`) is the default connection's config plus `MYSQL_ATTR_LOCAL_INFILE`, so chunk rows in a version database and the chunk's ledger row in the app database commit in one transaction.
+- **With `--sync`** (or `OMOP_VOCABULARY_QUEUE_CONNECTION=sync`), every job runs inline and the concurrency limit is skipped.
 
 ## 4. Delivery
 

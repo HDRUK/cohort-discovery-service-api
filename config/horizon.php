@@ -193,6 +193,18 @@ return [
             'timeout' => 300,
             'nice' => 0,
         ],
+        'supervisor-vocabulary' => [
+            'connection' => 'redis-vocabulary',
+            'queue' => [env('OMOP_VOCABULARY_QUEUE', 'vocabulary')],
+            'balance' => 'simple',
+            'maxProcesses' => (int) env('OMOP_VOCABULARY_WORKERS', 2),
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 256,
+            'tries' => 0,
+            'timeout' => 600,
+            'nice' => 0,
+        ],
     ],
 
     'secret' => env('HORIZON_SECRET'),

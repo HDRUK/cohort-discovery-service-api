@@ -186,6 +186,13 @@ Route::middleware(['decode.jwt'])->group(function () {
     Route::get('/v1/admin/omop/vocabulary-versions/{id}', [OmopVocabularyVersionController::class, 'show'])->whereNumber('id');
     Route::get('/v1/admin/omop/vocabulary-versions/{id}/progress', [OmopVocabularyVersionController::class, 'progress'])->whereNumber('id');
     Route::post('/v1/admin/omop/vocabulary-versions/{id}/activate', [OmopVocabularyVersionController::class, 'activate'])->whereNumber('id');
+    Route::post('/v1/admin/omop/vocabulary-versions', [OmopVocabularyVersionController::class, 'store']);
+    Route::get('/v1/admin/omop/vocabulary-versions/{id}/chunks', [OmopVocabularyVersionController::class, 'chunks'])->whereNumber('id');
+    Route::post('/v1/admin/omop/vocabulary-versions/{id}/complete-upload', [OmopVocabularyVersionController::class, 'completeUpload'])->whereNumber('id');
+    Route::post('/v1/admin/omop/vocabulary-versions/{id}/cancel', [OmopVocabularyVersionController::class, 'cancel'])->whereNumber('id');
+    Route::post('/v1/admin/omop/vocabulary-versions/{id}/retry', [OmopVocabularyVersionController::class, 'retry'])->whereNumber('id');
+    Route::post('/v1/admin/omop/vocabulary-versions/{id}/rerun', [OmopVocabularyVersionController::class, 'rerun'])->whereNumber('id');
+    Route::delete('/v1/admin/omop/vocabulary-versions/{id}', [OmopVocabularyVersionController::class, 'destroy'])->whereNumber('id');
 
     Route::post('/v1/parse-query', [QueryParserController::class, 'parse']);
 
