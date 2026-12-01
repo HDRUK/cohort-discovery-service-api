@@ -9,16 +9,11 @@ class UserInfoSyncerService
     public function sync(
         User $user,
         ?string $name,
-        ?string $externalId,
     ): void {
         $updates = [];
 
         if ($name && $user->name !== $name) {
             $updates['name'] = $name;
-        }
-
-        if ($externalId && $user->external_id !== $externalId) {
-            $updates['external_id'] = $externalId;
         }
 
         if (!empty($updates)) {
