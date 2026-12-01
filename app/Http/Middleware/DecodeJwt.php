@@ -66,7 +66,12 @@ class DecodeJwt
                         return response()->json(['error' => 'Invalid token: no user email'], 401);
                     }
 
-                    $user = User::where('email', strtolower($userEmail))->first();
+                    $externalId = isset($jwtUser->id) ? (string) $jwtUser->id : null;
+                    if (blank($externalId)) {
+                        return response()->json(['error' => 'Invalid token: no user id'], 401);
+                    }
+
+                    $user = User::where('external_id', $externalId)->first();
                     if (! $user) {
                         return response()->json(['error' => 'Cannot find token user in local database'], 404);
                     }
@@ -185,11 +190,7 @@ class DecodeJwt
                     $claimsSyncedAt,
                 ) || $synced;
 
-                $this->userInfoSyncer->sync(
-                    $user,
-                    $jwtUser->name ?? null,
-                    isset($jwtUser->id) ? (string) $jwtUser->id : null,
-                );
+                $this->userInfoSyncer->sync($user, $jwtUser->name ?? null);
 
                 if ($synced) {
                     $user->claims_synced_at = now();
