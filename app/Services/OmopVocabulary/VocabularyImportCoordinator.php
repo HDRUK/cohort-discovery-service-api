@@ -5,6 +5,8 @@ namespace App\Services\OmopVocabulary;
 use App\Enums\OmopVocabularyImportChunkStatus;
 use App\Enums\OmopVocabularyImportPhase;
 use App\Enums\OmopVocabularyVersionStatus;
+use App\Jobs\AssessVocabularyImpact;
+use App\Jobs\ComputeVocabularyDelta;
 use App\Jobs\FinaliseVocabularyVersion;
 use App\Jobs\ProcessVocabularyImportChunk;
 use App\Jobs\RunVocabularyImport;
@@ -50,6 +52,22 @@ class VocabularyImportCoordinator
     public function chunkFinished(OmopVocabularyImportChunk $chunk): void
     {
         $this->advanceWhenPhaseIsDone($chunk->version_id, $chunk->phase);
+    }
+
+    public function completePhase(OmopVocabularyVersion $version, OmopVocabularyImportPhase $phase): void
+    {
+        $next = $phase->next();
+
+        $updated = OmopVocabularyVersion::whereKey($version->id)
+            ->where('status', OmopVocabularyVersionStatus::IMPORTING)
+            ->where('phase', $phase)
+            ->update($next === null
+                ? ['status' => OmopVocabularyVersionStatus::READY, 'phase' => null, 'error' => null]
+                : ['phase' => $next]);
+
+        if ($updated === 1 && $next !== null) {
+            $this->dispatchPhase(OmopVocabularyVersion::findOrFail($version->id));
+        }
     }
 
     public function chunkFailed(int $chunkId, string $message): void
@@ -118,8 +136,15 @@ class VocabularyImportCoordinator
             return;
         }
 
-        if ($version->phase === OmopVocabularyImportPhase::FINALISE) {
-            FinaliseVocabularyVersion::dispatch($version->id);
+        $phaseJob = match ($version->phase) {
+            OmopVocabularyImportPhase::FINALISE => new FinaliseVocabularyVersion($version->id),
+            OmopVocabularyImportPhase::DELTA => new ComputeVocabularyDelta($version->id),
+            OmopVocabularyImportPhase::IMPACT => new AssessVocabularyImpact($version->id),
+            default => null,
+        };
+
+        if ($phaseJob !== null) {
+            dispatch($phaseJob);
 
             return;
         }

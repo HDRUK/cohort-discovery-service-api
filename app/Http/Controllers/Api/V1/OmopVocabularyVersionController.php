@@ -10,6 +10,9 @@ use App\Enums\OmopVocabularyVersionStatus;
 use App\Exceptions\VocabularyImportException;
 use App\Http\Controllers\Controller;
 use App\Jobs\ActivateVocabularyVersion;
+use App\Models\Collection;
+use App\Models\OmopVocabularyConceptChange;
+use App\Models\OmopVocabularyConceptImpact;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Activity\ActivityLogger;
@@ -23,6 +26,7 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class OmopVocabularyVersionController extends Controller
@@ -99,6 +103,85 @@ class OmopVocabularyVersionController extends Controller
             ->through(fn (OmopVocabularyImportChunk $chunk) => $this->presenter->chunk($chunk));
 
         return $this->OKResponse($chunks);
+    }
+
+    public function vocabularies(int $id): JsonResponse
+    {
+        $this->authorize('viewAny', OmopVocabularyVersion::class);
+
+        $version = OmopVocabularyVersion::find($id);
+        if ($version === null) {
+            return $this->NotFoundResponse();
+        }
+
+        return $this->OKResponse($version->vocabularies ?? []);
+    }
+
+    public function changes(Request $request, int $id): JsonResponse
+    {
+        $this->authorize('viewAny', OmopVocabularyVersion::class);
+
+        $request->validate([
+            'change_type' => ['nullable', 'string', 'max:32'],
+            'vocabulary_id' => ['nullable', 'string', 'max:255'],
+            'domain_id' => ['nullable', 'string', 'max:255'],
+            'q' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $version = OmopVocabularyVersion::find($id);
+        if ($version === null) {
+            return $this->NotFoundResponse();
+        }
+
+        $changes = OmopVocabularyConceptChange::where('version_id', $id)
+            ->when($request->query('change_type'), fn ($query, $type) => $query->where('change_type', $type))
+            ->when($request->query('vocabulary_id'), fn ($query, $vocabulary) => $query->where('vocabulary_id', $vocabulary))
+            ->when($request->query('domain_id'), fn ($query, $domain) => $query->where('domain_id', $domain))
+            ->when($request->query('q'), fn ($query, $search) => ctype_digit($search)
+                ? $query->where('concept_id', (int) $search)
+                : $query->where('concept_name', 'like', addcslashes($search, '%_\\').'%'))
+            ->orderBy('id')
+            ->paginate($this->resolvePerPage());
+
+        $replacementNames = $this->conceptNames(
+            $version,
+            $changes->getCollection()->pluck('replacement_concept_id')->filter()->unique()->values()->all()
+        );
+
+        return $this->OKResponse($changes->through(
+            fn (OmopVocabularyConceptChange $change) => $this->presenter->change($change, $replacementNames)
+        ));
+    }
+
+    public function impact(Request $request, int $id): JsonResponse
+    {
+        $this->authorize('viewAny', OmopVocabularyVersion::class);
+
+        $request->validate([
+            'impact_type' => ['nullable', 'string', 'max:32'],
+            'severity' => ['nullable', Rule::in(['high', 'medium', 'low'])],
+        ]);
+
+        if (! OmopVocabularyVersion::whereKey($id)->exists()) {
+            return $this->NotFoundResponse();
+        }
+
+        $impacts = OmopVocabularyConceptImpact::where('version_id', $id)
+            ->when($request->query('impact_type'), fn ($query, $type) => $query->where('impact_type', $type))
+            ->when($request->query('severity'), fn ($query, $severity) => $query->where('severity', $severity))
+            ->orderByRaw("FIELD(severity, 'high', 'medium', 'low')")
+            ->orderByDesc('ncollections')
+            ->orderBy('id')
+            ->paginate($this->resolvePerPage());
+
+        $collections = Collection::whereIn(
+            'id',
+            $impacts->getCollection()->pluck('collection_ids')->flatten()->unique()->values()->all()
+        )->get(['id', 'pid', 'name'])->keyBy('id');
+
+        return $this->OKResponse($impacts->through(
+            fn (OmopVocabularyConceptImpact $impact) => $this->presenter->impact($impact, $collections)
+        ));
     }
 
     public function store(Request $request): JsonResponse
@@ -303,7 +386,7 @@ class OmopVocabularyVersionController extends Controller
         return $this->OKResponse(['id' => $id]);
     }
 
-    public function activate(int $id): JsonResponse
+    public function activate(Request $request, int $id): JsonResponse
     {
         $this->authorize('viewAny', OmopVocabularyVersion::class);
 
@@ -330,6 +413,13 @@ class OmopVocabularyVersionController extends Controller
             return $this->conflict('not_activatable', "Version {$version->id} is {$version->status->value} and can't be activated.");
         }
 
+        if (($version->impact_summary['requires_impact_confirmation'] ?? false) && ! $request->boolean('confirm_impact')) {
+            return $this->ValidationErrorResponse([
+                'code' => 'impact_confirmation_required',
+                'message' => 'This version changes concepts used in live data. Review its impact and confirm to activate it.',
+            ]);
+        }
+
         $version->update(['error' => null]);
         ActivateVocabularyVersion::dispatch($version->id, Auth::id());
 
@@ -341,6 +431,17 @@ class OmopVocabularyVersionController extends Controller
     private function find(int $id): ?OmopVocabularyVersion
     {
         return OmopVocabularyVersion::with(['creator', 'activator', 'base'])->find($id);
+    }
+
+    private function conceptNames(OmopVocabularyVersion $version, array $conceptIds): \Illuminate\Support\Collection
+    {
+        if ($conceptIds === [] || $version->database_name === null) {
+            return collect();
+        }
+
+        return DB::table($version->database_name.'.concept')
+            ->whereIn('concept_id', $conceptIds)
+            ->pluck('concept_name', 'concept_id');
     }
 
     private function uploadProblems(OmopVocabularyVersion $version): array

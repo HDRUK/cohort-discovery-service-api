@@ -144,6 +144,39 @@ class RefreshLatestDistributionsView implements ShouldQueue, ShouldBeUniqueUntil
         ]);
 
         $this->materialiseFromView();
+        $this->materialiseUnknownConcepts($whereClause);
+    }
+
+    private function materialiseUnknownConcepts(string $whereClause): void
+    {
+        $table = $this->qualified('distribution_unknown_concepts');
+        $new = $this->qualified('distribution_unknown_concepts_new');
+        $old = $this->qualified('distribution_unknown_concepts_old');
+
+        DB::statement("DROP TABLE IF EXISTS {$new}");
+        DB::statement("CREATE TABLE {$new} LIKE {$table}");
+
+        try {
+            DB::statement("
+                INSERT INTO {$new} (collection_id, concept_id, reported_description, category, `count`)
+                SELECT d.collection_id, d.concept_id, MAX(d.description), MAX(d.category), SUM(d.count)
+                FROM {$this->distributionTable} d
+                LEFT JOIN {$this->conceptTable} c ON d.concept_id = c.concept_id
+                WHERE ({$whereClause})
+                    AND d.concept_id IS NOT NULL
+                    AND d.concept_id <> 0
+                    AND c.concept_id IS NULL
+                GROUP BY d.collection_id, d.concept_id
+            ");
+
+            DB::statement("DROP TABLE IF EXISTS {$old}");
+            DB::statement("RENAME TABLE {$table} TO {$old}, {$new} TO {$table}");
+            DB::statement("DROP TABLE IF EXISTS {$old}");
+        } catch (\Throwable $e) {
+            DB::statement("DROP TABLE IF EXISTS {$new}");
+
+            throw $e;
+        }
     }
 
     /**

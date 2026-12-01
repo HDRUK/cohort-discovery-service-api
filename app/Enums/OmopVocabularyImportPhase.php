@@ -8,13 +8,17 @@ enum OmopVocabularyImportPhase: string
     case COPY = 'copy';
     case LOAD = 'load';
     case FINALISE = 'finalise';
+    case DELTA = 'delta';
+    case IMPACT = 'impact';
 
     public function next(): ?self
     {
         return match ($this) {
-            self::PLAN, self::FINALISE => null,
+            self::PLAN, self::IMPACT => null,
             self::COPY => self::LOAD,
             self::LOAD => self::FINALISE,
+            self::FINALISE => self::DELTA,
+            self::DELTA => self::IMPACT,
         };
     }
 }

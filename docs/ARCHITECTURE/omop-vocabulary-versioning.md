@@ -1,6 +1,6 @@
 # OMOP vocabulary versioning (DP-1280)
 
-> **Status: partly built.** PR 1 (versioning core) is implemented: versioned databases, the baseline version, schema conformance checks, atomic activation and rollback, and the refreshes that follow. PR 2 (the import pipeline) is built as an **untested proof of concept**; see [section 3a](#3a-what-pr-2-built-poc). Review and browse (PRs 3–4) are still design. This document reviews how the OMOP central vocabulary is stored today and describes the planned replacement: versioned imports, zero-downtime activation and rollback, review before going live, and an admin browser. The step-by-step procedure for operators is in [`docs/OPERATIONS/omop-vocabulary-import.md`](../OPERATIONS/omop-vocabulary-import.md).
+> **Status: partly built.** PR 1 (versioning core) is implemented: versioned databases, the baseline version, schema conformance checks, atomic activation and rollback, and the refreshes that follow. PR 2 (the import pipeline) and PR 3 (review: delta, impact and unknown concepts) are built as **untested proofs of concept**; see sections [3a](#3a-what-pr-2-built-poc) and [3b](#3b-what-pr-3-built-poc). Browse (PR 4) is still design. This document reviews how the OMOP central vocabulary is stored today and describes the planned replacement: versioned imports, zero-downtime activation and rollback, review before going live, and an admin browser. The step-by-step procedure for operators is in [`docs/OPERATIONS/omop-vocabulary-import.md`](../OPERATIONS/omop-vocabulary-import.md).
 
 ## Terms
 
@@ -381,6 +381,34 @@ PR 2 is a proof of concept. The code is complete enough for the FE to build agai
 - **Empty fields load as NULL** for nullable columns. The importer this replaces loaded `''`, so baseline data still holds `''` where new versions hold NULL. Comparisons between them must normalise with `NULLIF(x, '')`.
 - **The import connection** (`omop_import`) is the default connection's config plus `MYSQL_ATTR_LOCAL_INFILE`, so chunk rows in a version database and the chunk's ledger row in the app database commit in one transaction.
 - **With `--sync`** (or `OMOP_VOCABULARY_QUEUE_CONNECTION=sync`), every job runs inline and the concurrency limit is skipped.
+
+## 3b. What PR 3 built (POC)
+
+Imports now run two more phases after `finalise`: `delta`, then `impact`. The version only becomes `ready` after both.
+
+| Piece | Where |
+|---|---|
+| Phases `delta` and `impact`; `VocabularyImportCoordinator::completePhase()` advances non-chunked phases and sets `ready` at the end | `OmopVocabularyImportPhase`, `VocabularyImportCoordinator` |
+| Concept changes against the live vocabulary: `added`, `removed`, `name_changed`, `domain_changed`, `class_changed`, `standard_changed`, `invalidated` (with its `Concept replaced by` or `Maps to` replacement) and `revalidated` | `VocabularyDeltaCalculator`, `ComputeVocabularyDelta`, table `omop_vocabulary_concept_changes` |
+| `delta_summary`, per-vocabulary old → new release and counts, `vocabulary_dropped` warnings, `compared_to_version_id` | `VocabularyDeltaCalculator` |
+| Impact on data: changes to concepts in `latest_distributions_materialised` or concept sets, with severity and collections | `VocabularyImpactAssessor`, `AssessVocabularyImpact`, table `omop_vocabulary_concept_impacts` |
+| `impact_summary` with `requires_impact_confirmation` (any high-severity impact, or a dropped vocabulary used in data) | `VocabularyImpactAssessor` |
+| Confirmation before activating: `confirm_impact` on the endpoint (422 `impact_confirmation_required`), `--confirm-impact` on `app:omop-vocabulary-activate` | `OmopVocabularyVersionController`, `ActivateOmopVocabularyVersion` |
+| Distribution concepts the live vocabulary doesn't know, rebuilt with every materialised refresh | `RefreshLatestDistributionsView::materialiseUnknownConcepts()`, table `distribution_unknown_concepts` |
+| Endpoints `GET /{id}/vocabularies`, `/{id}/changes`, `/{id}/impact`, `GET /v1/admin/omop/unknown-concepts`; `unknown_concepts` count on the active version | `OmopVocabularyVersionController`, `OmopUnknownConceptController`, `VocabularyVersionPresenter` |
+
+**Outstanding before PR 3 can merge:**
+
+- **Tests.** None written. A local smoke import reached `ready` with a delta and impact, and the new endpoints were exercised by hand.
+- **Full-size performance.** Each change type is one unchunked `INSERT … SELECT` across the live and version databases. At full Athena size (about 7M concepts) these may need chunking by `concept_id` range to stay inside the 600-second job timeout.
+- **Stale reviews.** The delta compares with whichever version was active when the import finished (`compared_to_version_id`). If a different version is activated afterwards, the review is out of date. Nothing recomputes it or warns yet.
+- **The activation guard is endpoint and CLI only.** `VocabularyVersionActivator` itself doesn't check `requires_impact_confirmation`.
+
+**Behaviour to know about:**
+
+- **Comparisons normalise empty values and ignore collation.** Fields are compared as `CAST(NULLIF(x, '') AS BINARY)`, so the baseline's `''` matches a new version's NULL, case-only renames count as `name_changed`, and the utf8mb3 live database compares cleanly with utf8mb4 version databases.
+- **A live database without a `vocabulary` table** (an older baseline) gives `old_release: null` rather than failing.
+- **`missing` impacts only cover concepts the live vocabulary knows,** because `latest_distributions_materialised` inner-joins `concept`. Concepts already unknown are in `distribution_unknown_concepts` instead.
 
 ## 4. Delivery
 

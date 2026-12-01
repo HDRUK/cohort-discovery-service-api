@@ -9,8 +9,10 @@ use Illuminate\Support\Facades\DB;
 
 class VocabularyVersionFinaliser
 {
-    public function __construct(private VocabularyDatabaseManager $manager)
-    {
+    public function __construct(
+        private VocabularyDatabaseManager $manager,
+        private VocabularyImportCoordinator $coordinator
+    ) {
     }
 
     public function finalise(OmopVocabularyVersion $version): void
@@ -22,14 +24,13 @@ class VocabularyVersionFinaliser
         $database = $version->database_name;
 
         $version->update([
-            'status' => OmopVocabularyVersionStatus::READY,
-            'phase' => null,
             'athena_release' => $this->manager->releaseOf($database) ?? $version->athena_release,
             'row_counts' => $this->manager->rowCounts($database),
             'vocabularies' => $this->vocabularies($database),
             'warnings' => $this->warnings($version),
-            'error' => null,
         ]);
+
+        $this->coordinator->completePhase($version, OmopVocabularyImportPhase::FINALISE);
     }
 
     private function vocabularies(string $database): array

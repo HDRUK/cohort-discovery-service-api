@@ -5,6 +5,9 @@ namespace App\Services\OmopVocabulary;
 use App\Enums\OmopVocabularyImportChunkStatus;
 use App\Enums\OmopVocabularyImportPhase;
 use App\Enums\OmopVocabularyVersionStatus;
+use App\Models\DistributionUnknownConcept;
+use App\Models\OmopVocabularyConceptChange;
+use App\Models\OmopVocabularyConceptImpact;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use Illuminate\Database\Eloquent\Model;
@@ -38,6 +41,7 @@ class VocabularyVersionPresenter
             'database_name' => $version->database_name,
             'base_version' => $base === null ? null : ['id' => $base->id, 'label' => $base->label],
             'rerun_of_version_id' => $version->rerun_of_version_id,
+            'compared_to_version_id' => $version->compared_to_version_id,
             'options' => $version->options === null ? null : [
                 'chunk_size_mb' => round($version->chunkSizeBytes() / self::BYTES_PER_MB, 2),
                 'load_concurrency' => $version->options['load_concurrency'] ?? null,
@@ -46,8 +50,12 @@ class VocabularyVersionPresenter
             'files' => $version->files,
             'row_counts' => $version->row_counts,
             'vocabularies' => $version->vocabularies,
-            'delta_summary' => null,
-            'impact_summary' => null,
+            'delta_summary' => $version->delta_summary === null ? null : array_merge(
+                $version->delta_summary,
+                ['by_type' => (object) ($version->delta_summary['by_type'] ?? [])]
+            ),
+            'impact_summary' => $version->impact_summary,
+            'unknown_concepts' => $version->status === OmopVocabularyVersionStatus::ACTIVE ? $this->unknownConcepts() : null,
             'warnings' => $version->warnings ?? [],
             'error' => $version->error,
             'created_by' => $this->person($version->creator),
@@ -106,6 +114,65 @@ class VocabularyVersionPresenter
             'error' => $chunk->error,
             'started_at' => $chunk->started_at?->toIso8601String(),
             'finished_at' => $chunk->finished_at?->toIso8601String(),
+        ];
+    }
+
+    public function change(OmopVocabularyConceptChange $change, Collection $replacementNames): array
+    {
+        return [
+            'concept_id' => $change->concept_id,
+            'concept_name' => $change->concept_name,
+            'vocabulary_id' => $change->vocabulary_id,
+            'domain_id' => $change->domain_id,
+            'change_type' => $change->change_type,
+            'changes' => $change->changes,
+            'replacement_concept' => $change->replacement_concept_id === null ? null : [
+                'concept_id' => $change->replacement_concept_id,
+                'concept_name' => $replacementNames->get($change->replacement_concept_id),
+                'relationship_id' => $change->replacement_relationship_id,
+            ],
+        ];
+    }
+
+    public function impact(OmopVocabularyConceptImpact $impact, Collection $collections): array
+    {
+        return [
+            'concept_id' => $impact->concept_id,
+            'concept_name' => $impact->concept_name,
+            'impact_type' => $impact->impact_type,
+            'severity' => $impact->severity,
+            'detail' => $impact->detail,
+            'ncollections' => $impact->ncollections,
+            'collections' => $this->collectionsFor($impact->collection_ids ?? [], $collections),
+            'in_concept_sets' => $impact->in_concept_sets,
+        ];
+    }
+
+    public function unknownConcept(DistributionUnknownConcept $concept, Collection $collections): array
+    {
+        return [
+            'concept_id' => $concept->concept_id,
+            'reported_description' => $concept->reported_description,
+            'category' => $concept->category,
+            'count' => $concept->count,
+            'collection' => $this->collectionsFor([$concept->collection_id], $collections)[0] ?? null,
+        ];
+    }
+
+    private function collectionsFor(array $collectionIds, Collection $collections): array
+    {
+        return array_values(array_filter(array_map(function ($collectionId) use ($collections) {
+            $collection = $collections->get($collectionId);
+
+            return $collection === null ? null : ['pid' => $collection->pid, 'name' => $collection->name];
+        }, $collectionIds)));
+    }
+
+    private function unknownConcepts(): array
+    {
+        return [
+            'concepts' => DistributionUnknownConcept::distinct()->count('concept_id'),
+            'collections' => DistributionUnknownConcept::distinct()->count('collection_id'),
         ];
     }
 

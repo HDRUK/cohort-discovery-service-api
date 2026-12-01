@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\CustodianController;
 use App\Http\Controllers\Api\V1\CustodianNetworkController;
 use App\Http\Controllers\Api\V1\DistributionController;
 use App\Http\Controllers\Api\V1\OmopController;
+use App\Http\Controllers\Api\V1\OmopUnknownConceptController;
 use App\Http\Controllers\Api\V1\OmopVocabularyVersionController;
 use App\Http\Controllers\Api\V1\QueryController;
 use App\Http\Controllers\Api\V1\QueryParserController;
@@ -193,6 +194,10 @@ Route::middleware(['decode.jwt'])->group(function () {
     Route::post('/v1/admin/omop/vocabulary-versions/{id}/retry', [OmopVocabularyVersionController::class, 'retry'])->whereNumber('id');
     Route::post('/v1/admin/omop/vocabulary-versions/{id}/rerun', [OmopVocabularyVersionController::class, 'rerun'])->whereNumber('id');
     Route::delete('/v1/admin/omop/vocabulary-versions/{id}', [OmopVocabularyVersionController::class, 'destroy'])->whereNumber('id');
+    Route::get('/v1/admin/omop/vocabulary-versions/{id}/vocabularies', [OmopVocabularyVersionController::class, 'vocabularies'])->whereNumber('id');
+    Route::get('/v1/admin/omop/vocabulary-versions/{id}/changes', [OmopVocabularyVersionController::class, 'changes'])->whereNumber('id');
+    Route::get('/v1/admin/omop/vocabulary-versions/{id}/impact', [OmopVocabularyVersionController::class, 'impact'])->whereNumber('id');
+    Route::get('/v1/admin/omop/unknown-concepts', [OmopUnknownConceptController::class, 'index']);
 
     Route::post('/v1/parse-query', [QueryParserController::class, 'parse']);
 
