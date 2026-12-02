@@ -19,9 +19,9 @@ class RequestAuditPruneTest extends TestCase
         DB::table('request_audits')->truncate();
         Carbon::setTestNow(Carbon::parse('2026-12-02 12:00:00'));
 
-        $this->insertAudit('two-months-old', now()->subMonths(2));
-        $this->insertAudit('four-months-old', now()->subMonths(4));
         $this->insertAudit('seven-months-old', now()->subMonths(7));
+        $this->insertAudit('four-months-old', now()->subMonths(4));
+        $this->insertAudit('two-months-old', now()->subMonths(2));
     }
 
     public function tearDown(): void
@@ -38,7 +38,7 @@ class RequestAuditPruneTest extends TestCase
 
         $this->runPrune();
 
-        $this->assertSame(['two-months-old', 'four-months-old', 'seven-months-old'], $this->remainingUris());
+        $this->assertSame(['seven-months-old', 'four-months-old', 'two-months-old'], $this->remainingUris());
     }
 
     #[Test]
@@ -59,7 +59,7 @@ class RequestAuditPruneTest extends TestCase
 
         $this->runPrune();
 
-        $this->assertSame(['two-months-old', 'four-months-old'], $this->remainingUris());
+        $this->assertSame(['four-months-old', 'two-months-old'], $this->remainingUris());
     }
 
     #[Test]
@@ -70,7 +70,19 @@ class RequestAuditPruneTest extends TestCase
 
         $this->runPrune();
 
-        $this->assertSame(['two-months-old', 'four-months-old', 'seven-months-old'], $this->remainingUris());
+        $this->assertSame(['seven-months-old', 'four-months-old', 'two-months-old'], $this->remainingUris());
+    }
+
+    #[Test]
+    public function it_deletes_every_audit_when_all_are_older_than_the_retention(): void
+    {
+        Feature::activate('request-audit-retention');
+        config(['system.request_audit_retention_months' => 1]);
+        RequestAudit::where('uri', 'two-months-old')->delete();
+
+        $this->runPrune();
+
+        $this->assertSame([], $this->remainingUris());
     }
 
     private function runPrune(): void

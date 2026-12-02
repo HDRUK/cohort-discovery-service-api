@@ -10,8 +10,10 @@ class LogHttpRequests
 {
     public function handle(Request $request, Closure $next)
     {
-        if ($request->is('api/v1/task/nextjob/*')) {
-            return $next($request);
+        $response = $next($request);
+
+        if (in_array(self::class, $request->route()?->excludedMiddleware() ?? [], true)) {
+            return $response;
         }
 
         Log::info('Incoming Request', [
@@ -21,6 +23,6 @@ class LogHttpRequests
             'body' => $request->all(),
         ]);
 
-        return $next($request);
+        return $response;
     }
 }

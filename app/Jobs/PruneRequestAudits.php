@@ -8,6 +8,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
 use Laravel\Pennant\Feature;
 
 class PruneRequestAudits implements ShouldQueue
@@ -21,6 +22,8 @@ class PruneRequestAudits implements ShouldQueue
 
     private const DELETE_BATCH_SIZE = 10_000;
 
+    private const BATCHES_PER_RUN = 50;
+
     public $tries = 1;
 
     public function handle(): void
@@ -31,13 +34,39 @@ class PruneRequestAudits implements ShouldQueue
             return;
         }
 
-        $cutoff = now()->subMonths($retentionMonths);
+        $firstRetainedId = $this->firstRetainedId(now()->subMonths($retentionMonths));
 
-        do {
+        if ($firstRetainedId === null) {
+            return;
+        }
+
+        for ($batch = 0; $batch < self::BATCHES_PER_RUN; $batch++) {
             $deleted = RequestAudit::query()
-                ->where('created_at', '<', $cutoff)
+                ->where('id', '<', $firstRetainedId)
                 ->limit(self::DELETE_BATCH_SIZE)
                 ->delete();
-        } while ($deleted > 0);
+
+            if ($deleted < self::DELETE_BATCH_SIZE) {
+                return;
+            }
+        }
+
+        self::dispatch();
+    }
+
+    private function firstRetainedId(Carbon $cutoff): ?int
+    {
+        $firstRetainedId = RequestAudit::query()
+            ->where('created_at', '>=', $cutoff)
+            ->orderBy('id')
+            ->value('id');
+
+        if ($firstRetainedId !== null) {
+            return $firstRetainedId;
+        }
+
+        $highestId = RequestAudit::query()->max('id');
+
+        return $highestId === null ? null : $highestId + 1;
     }
 }

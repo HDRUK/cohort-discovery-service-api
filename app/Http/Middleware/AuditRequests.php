@@ -13,7 +13,6 @@ class AuditRequests
 {
     protected array $ignorePatterns = [
         'auth/callback*',
-        'api/v1/task/nextjob/*',
     ];
 
     /**
@@ -47,6 +46,10 @@ class AuditRequests
 
     protected function shouldIgnore(Request $request): bool
     {
+        if (in_array(self::class, $request->route()?->excludedMiddleware() ?? [], true)) {
+            return true;
+        }
+
         foreach ($this->ignorePatterns as $pattern) {
             if (Str::is($pattern, $request->path())) {
                 return true;

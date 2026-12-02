@@ -23,7 +23,9 @@ use App\Http\Controllers\Api\V1\TermDirectoryController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Controllers\Api\V1\WorkgroupController;
 use App\Http\Controllers\Api\V1\FeatureController;
+use App\Http\Middleware\AuditRequests;
 use App\Http\Middleware\CollectionHostBasicAuth;
+use App\Http\Middleware\LogHttpRequests;
 use App\Http\Middleware\ServiceAccountBasicAuth;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -103,7 +105,8 @@ Route::prefix('v1/task')
             ->name('task.status');
 
         Route::get('/nextjob/{collectionPid}', 'nextJob')
-            ->name('task.nextjob');
+            ->name('task.nextjob')
+            ->withoutMiddleware([AuditRequests::class, LogHttpRequests::class]);
 
         Route::post('/result/{taskPid}/{collectionPid}', 'receiveResult')
             ->name('task.result');
