@@ -6,14 +6,16 @@ use App\Models\RequestAudit;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class AuditRequests
 {
-    protected array $ignorePatterns = [
-        'auth/callback*',
-    ];
+    protected static array $except = [];
+
+    public static function except(array $paths): void
+    {
+        static::$except = $paths;
+    }
 
     /**
      * Handle an incoming request.
@@ -26,7 +28,7 @@ class AuditRequests
 
         // If we wish to omit specific routes from auditing, we'll need
         // to label them here. Stubbed for now.
-        if ($this->shouldIgnore($request)) {
+        if ($request->is(...static::$except)) {
             return $response;
         }
 
@@ -42,17 +44,6 @@ class AuditRequests
         ]);
 
         return $response;
-    }
-
-    protected function shouldIgnore(Request $request): bool
-    {
-        foreach ($this->ignorePatterns as $pattern) {
-            if (Str::is($pattern, $request->path())) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     protected function safePayload(Request $request): array

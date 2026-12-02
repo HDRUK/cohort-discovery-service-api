@@ -71,6 +71,8 @@ return [
     'collection_pending_task_limit' => (int) env('CDS_COLLECTION_PENDING_TASK_LIMIT', 50),
     'collection_pending_task_warning_limit' => (int) env('CDS_COLLECTION_PENDING_TASK_WARNING_LIMIT', 10),
 
+    'request_audit_retention_months' => (int) env('CDS_REQUEST_AUDIT_RETENTION_MONTHS', 3),
+
     'default_adult_age_min' => (int)env('DEFAULT_ADULT_AGE_MIN', 18),
     'default_child_age_max' => (int)env('DEFAULT_CHILD_AGE_MAX', 17),
 

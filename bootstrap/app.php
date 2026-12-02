@@ -22,6 +22,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(\App\Http\Middleware\LogHttpRequests::class);
         $middleware->append(\App\Http\Middleware\AuditRequests::class);
         $middleware->append(\App\Http\Middleware\ProfileRequest::class);
+        \App\Http\Middleware\LogHttpRequests::except(['api/v1/task/nextjob/*']);
+        \App\Http\Middleware\AuditRequests::except(['auth/callback*', 'api/v1/task/nextjob/*']);
         //$middleware->append(\Hdruk\LaravelPluginCore\Middleware\InjectPlugins::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
