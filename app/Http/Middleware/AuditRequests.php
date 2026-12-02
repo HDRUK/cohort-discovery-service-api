@@ -13,6 +13,7 @@ class AuditRequests
 {
     protected array $ignorePatterns = [
         'auth/callback*',
+        'api/v1/task/nextjob/*',
     ];
 
     /**

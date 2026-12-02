@@ -10,6 +10,10 @@ class LogHttpRequests
 {
     public function handle(Request $request, Closure $next)
     {
+        if ($request->is('api/v1/task/nextjob/*')) {
+            return $next($request);
+        }
+
         Log::info('Incoming Request', [
             'method' => $request->method(),
             'uri' => $request->getRequestUri(),
