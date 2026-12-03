@@ -1,24 +1,35 @@
 # Request audits
 
-Two global middleware, appended in `bootstrap/app.php`, record every request:
+Two middleware record requests. Both are prepended to the `api` and `web` middleware groups in `bootstrap/app.php`:
 
 - `App\Http\Middleware\LogHttpRequests` writes an `Incoming Request` line to the application log before the request is handled.
 - `App\Http\Middleware\AuditRequests` writes a `request_audits` row after it is handled. The row holds the user id, method, URI, status, IP address, user agent and the payload, minus `password` and `token`.
 
-## Excluding paths
+They're prepended, so they still see requests that the group's own middleware rejects, such as a failed route-model binding.
 
-Each middleware has a static `except()` list of path patterns, matched with `$request->is()`, and set in `bootstrap/app.php`:
+## Excluding a route
 
-| Pattern | `LogHttpRequests` | `AuditRequests` |
+A route opts out in the routes file with `withoutMiddleware()`:
+
+| Route | File | Opts out of |
 |---|---|---|
-| `auth/callback*` | logged | skipped |
-| `api/v1/task/nextjob/*` | skipped | skipped |
+| `GET api/v1/task/nextjob/{collectionPid}` | `routes/api.php` | both |
+| `GET auth/callback`, `POST auth/callback/finalise` | `routes/web.php` | `AuditRequests` |
 
-`api/v1/task/nextjob/*` is skipped because every BUNNY polls it every few seconds. With around 100 BUNNYs that's over a million rows a day, and they hold nothing new: `CollectionPollRecorder` records each poll, and handed-out tasks are in `tasks` and `task_runs`. Rejected polls still show up, because `CollectionHostBasicAuth` logs each rejection at error level.
+Nextjob is excluded because every BUNNY polls it every few seconds. With around 100 BUNNYs that's over a million rows a day, and they hold nothing new: `CollectionPollRecorder` records each poll, and handed-out tasks are in `tasks` and `task_runs`. Rejected polls still show up, because `CollectionHostBasicAuth` logs each rejection at error level.
 
-The lists are paths rather than route names because both middleware are global, which means they run before a route is matched. Laravel's `withoutMiddleware()` only affects route and group middleware, so it can't be used here. The middleware stay global rather than moving into the `api` and `web` groups, because group middleware never runs for 404s, `/up`, Horizon, the Swagger docs, storage or Passport's `oauth/token`. This is the same pattern as Laravel's `PreventRequestsDuringMaintenance::except()`.
+`withoutMiddleware()` only removes route and group middleware, never global middleware, which is why the two live in the groups rather than being appended globally. `tests/Feature/RequestAuditExclusionTest.php` checks that nextjob writes neither a log line nor an audit row, and that other routes write both.
 
-If the nextjob route's path changes, update the lists too. `tests/Feature/RequestAuditExclusionTest.php` fails if they no longer match.
+## What isn't recorded
+
+Group middleware only runs once a route has matched, so these requests are neither logged nor audited:
+
+- paths with no matching route (404) or no matching method (405);
+- `/up`;
+- Passport's `oauth/*` routes;
+- the Swagger docs.
+
+Horizon uses the `web` group, so its requests are recorded.
 
 ## Purging existing nextjob rows
 

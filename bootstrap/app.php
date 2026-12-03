@@ -1,8 +1,10 @@
 <?php
 
 use Illuminate\Http\Request;
+use App\Http\Middleware\AuditRequests;
 use App\Http\Middleware\CollectionHostBasicAuth;
 use App\Http\Middleware\DecodeJwt;
+use App\Http\Middleware\LogHttpRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -19,11 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'decode.jwt' => DecodeJwt::class,
             // 'client_basic_auth' => CollectionHostBasicAuth::class,
         ]);
-        $middleware->append(\App\Http\Middleware\LogHttpRequests::class);
-        $middleware->append(\App\Http\Middleware\AuditRequests::class);
+        $middleware->api(prepend: [LogHttpRequests::class, AuditRequests::class]);
+        $middleware->web(prepend: [LogHttpRequests::class, AuditRequests::class]);
         $middleware->append(\App\Http\Middleware\ProfileRequest::class);
-        \App\Http\Middleware\LogHttpRequests::except(['api/v1/task/nextjob/*']);
-        \App\Http\Middleware\AuditRequests::except(['auth/callback*', 'api/v1/task/nextjob/*']);
         //$middleware->append(\Hdruk\LaravelPluginCore\Middleware\InjectPlugins::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

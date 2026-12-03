@@ -31,9 +31,9 @@ class RequestAuditExclusionTest extends TestCase
     #[Test]
     public function other_requests_are_still_audited_and_logged(): void
     {
-        $this->getJson('/api/v1/no-such-endpoint');
+        $this->getJson('/api/status');
 
-        $this->assertSame(['/api/v1/no-such-endpoint'], RequestAudit::pluck('uri')->all());
+        $this->assertSame(['/api/status'], RequestAudit::pluck('uri')->all());
         Log::shouldHaveReceived('info')->with('Incoming Request', \Mockery::any())->once();
     }
 }

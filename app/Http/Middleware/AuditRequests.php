@@ -10,13 +10,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AuditRequests
 {
-    protected static array $except = [];
-
-    public static function except(array $paths): void
-    {
-        static::$except = $paths;
-    }
-
     /**
      * Handle an incoming request.
      *
@@ -25,12 +18,6 @@ class AuditRequests
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
-
-        // If we wish to omit specific routes from auditing, we'll need
-        // to label them here. Stubbed for now.
-        if ($request->is(...static::$except)) {
-            return $response;
-        }
 
         // Audit layer
         RequestAudit::create([
