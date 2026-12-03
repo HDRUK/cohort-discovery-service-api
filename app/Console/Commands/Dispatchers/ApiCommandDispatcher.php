@@ -12,6 +12,7 @@ class ApiCommandDispatcher
         'collection-no-activity-monitor' => \App\Console\Commands\CollectionNoActivityMonitor::class,
         'task-cleanup-job' => \App\Console\Commands\TaskCleanup::class,
         'collection-task-backlog-monitor' => \App\Console\Commands\CollectionTaskBacklogMonitor::class,
+        'request-audit-prune' => \App\Console\Commands\RequestAuditPrune::class,
     ];
 
     public function run(string $command, array $input)
