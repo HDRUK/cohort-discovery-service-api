@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Console\Commands\Dispatchers\ApiCommandDispatcher;
+use App\ApiCommands\ApiCommandDispatcher;
 use App\Models\RequestAudit;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;

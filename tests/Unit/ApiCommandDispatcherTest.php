@@ -1,9 +1,9 @@
 <?php
 
-use App\Console\Commands\CollectionNoActivityMonitor;
-use App\Console\Commands\CollectionTaskBacklogMonitor;
-use App\Console\Commands\Dispatchers\ApiCommandDispatcher;
-use App\Console\Commands\DistributionsCollector;
+use App\ApiCommands\CollectionNoActivityMonitor;
+use App\ApiCommands\CollectionTaskBacklogMonitor;
+use App\ApiCommands\ApiCommandDispatcher;
+use App\ApiCommands\DistributionsCollector;
 use App\Jobs\TaskCleanupJob;
 use Illuminate\Support\Facades\Queue;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;

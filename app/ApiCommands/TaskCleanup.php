@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Console\Commands;
+namespace App\ApiCommands;
 
 use App\Jobs\TaskCleanupJob;
 use App\Contracts\ApiCommand;
