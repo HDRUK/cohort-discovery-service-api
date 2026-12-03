@@ -8,6 +8,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Laravel\Pennant\Feature;
 
 class PruneRequestAudits implements ShouldQueue
@@ -41,6 +42,8 @@ class PruneRequestAudits implements ShouldQueue
         $firstRetainedId = $this->firstRetainedId ?? $this->findFirstRetainedId(now()->subMonths($retentionMonths));
 
         if ($firstRetainedId === null) {
+            Log::info('[PruneRequestAudits] request_audits is empty, nothing to prune.');
+
             return;
         }
 
