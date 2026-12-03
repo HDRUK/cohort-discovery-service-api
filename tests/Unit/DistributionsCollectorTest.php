@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Console\Commands\DistributionsCollector;
+use App\ApiCommands\DistributionsCollector;
 use App\Enums\DistributionQueryType;
 use App\Enums\FrequencyMode;
 use App\Enums\TaskType;

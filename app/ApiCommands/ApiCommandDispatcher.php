@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Console\Commands\Dispatchers;
+namespace App\ApiCommands;
 
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -8,11 +8,11 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 class ApiCommandDispatcher
 {
     protected array $commands = [
-        'distributions-collector' => \App\Console\Commands\DistributionsCollector::class,
-        'collection-no-activity-monitor' => \App\Console\Commands\CollectionNoActivityMonitor::class,
-        'task-cleanup-job' => \App\Console\Commands\TaskCleanup::class,
-        'collection-task-backlog-monitor' => \App\Console\Commands\CollectionTaskBacklogMonitor::class,
-        'request-audit-prune' => \App\Console\Commands\RequestAuditPrune::class,
+        'distributions-collector' => \App\ApiCommands\DistributionsCollector::class,
+        'collection-no-activity-monitor' => \App\ApiCommands\CollectionNoActivityMonitor::class,
+        'task-cleanup-job' => \App\ApiCommands\TaskCleanup::class,
+        'collection-task-backlog-monitor' => \App\ApiCommands\CollectionTaskBacklogMonitor::class,
+        'request-audit-prune' => \App\ApiCommands\RequestAuditPrune::class,
     ];
 
     public function run(string $command, array $input)

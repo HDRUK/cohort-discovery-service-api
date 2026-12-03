@@ -236,7 +236,7 @@ The service layer, `POST /api/v1/services/caller/{command}`, runs scheduled jobs
 `task-cleanup-job`. In deployed environments GCP Cloud Scheduler calls it. It uses its own HTTP Basic
 Auth credentials, held in the `service_accounts` table. Collection host credentials are rejected here.
 
-The commands it can run are listed in `app/Console/Commands/Dispatchers/ApiCommandDispatcher.php`.
+The commands it can run are listed in `app/ApiCommands/ApiCommandDispatcher.php`.
 
 ### Creating a service account
 

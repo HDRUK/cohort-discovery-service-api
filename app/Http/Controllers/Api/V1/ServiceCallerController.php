@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Console\Commands\Dispatchers\ApiCommandDispatcher;
+use App\ApiCommands\ApiCommandDispatcher;
 use App\Http\Controllers\Controller;
 use App\Traits\Responses;
 use Illuminate\Http\JsonResponse;
