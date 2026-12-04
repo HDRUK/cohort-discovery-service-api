@@ -84,6 +84,168 @@ class QueryControllerTest extends TestCase
         }
     }
 
+    /**
+     * Creates a query owned by the test user with one availability task,
+     * so it is listed by GET /queries.
+     */
+    private function createListedQuery(string $name, array $definition): Query
+    {
+        $query = Query::factory()->create([
+            'user_id' => $this->user->id,
+            'name' => $name,
+            'definition' => $definition,
+        ]);
+
+        Task::factory()->create([
+            'query_id' => $query->id,
+            'task_type' => TaskType::A,
+        ]);
+
+        return $query;
+    }
+
+    private function conceptRule(int $conceptId, string $conceptName, string $category): array
+    {
+        return [
+            'id' => (string) Str::uuid(),
+            'field' => strtolower($category),
+            'operator' => '=',
+            'concept' => [
+                'concept_id' => $conceptId,
+                'name' => $conceptName,
+                'category' => $category,
+            ],
+        ];
+    }
+
+    private function searchQueryNames(string $term): array
+    {
+        $response = $this->actingAsJwt($this->user)
+            ->getJson(self::BASE_URL.'?search_term='.rawurlencode($term));
+
+        $response->assertOk();
+
+        return collect($response->json('data.data'))->pluck('name')->sort()->values()->all();
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function search_term_matches_concept_names_ignoring_case(): void
+    {
+        // Query names are often just a UUID, so users need to find queries by
+        // the concepts shown in the translated query text instead.
+        $this->enableMiddleware();
+        $this->disableObservers();
+
+        $this->createListedQuery('diabetes-query', [
+            'combinator' => 'and',
+            'rules' => [$this->conceptRule(201826, 'Type 2 diabetes mellitus', 'Condition')],
+        ]);
+        $this->createListedQuery('hypertension-query', [
+            'combinator' => 'and',
+            'rules' => [$this->conceptRule(320128, 'Hypertensive disorder', 'Condition')],
+        ]);
+
+        $this->assertSame(['diabetes-query'], $this->searchQueryNames('type 2 DIABETES'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function search_term_matches_concepts_in_nested_rule_groups(): void
+    {
+        $this->enableMiddleware();
+        $this->disableObservers();
+
+        $this->createListedQuery('nested-query', [
+            'combinator' => 'and',
+            'rules' => [
+                [
+                    'combinator' => 'or',
+                    'rules' => [$this->conceptRule(4001730, 'Venous blood specimen', 'Specimen')],
+                ],
+            ],
+        ]);
+        $this->createListedQuery('urine-query', [
+            'combinator' => 'and',
+            'rules' => [$this->conceptRule(4000637, 'Urine specimen', 'Specimen')],
+        ]);
+
+        $this->assertSame(['nested-query'], $this->searchQueryNames('venous blood'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function search_term_does_not_match_definition_json_keys_or_other_values(): void
+    {
+        // A plain LIKE over the JSON would match key names ("category") and
+        // non-name values ("Condition"), returning almost every query.
+        $this->enableMiddleware();
+        $this->disableObservers();
+
+        $this->createListedQuery('diabetes-query', [
+            'combinator' => 'and',
+            'rules' => [$this->conceptRule(201826, 'Type 2 diabetes mellitus', 'Condition')],
+        ]);
+
+        $this->assertSame([], $this->searchQueryNames('category'));
+        $this->assertSame([], $this->searchQueryNames('Condition'));
+        $this->assertSame([], $this->searchQueryNames('201826'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function search_term_still_matches_the_query_name(): void
+    {
+        $this->enableMiddleware();
+        $this->disableObservers();
+
+        $this->createListedQuery('My diabetes cohort', [
+            'combinator' => 'and',
+            'rules' => [$this->conceptRule(320128, 'Hypertensive disorder', 'Condition')],
+        ]);
+        $this->createListedQuery('Unrelated', [
+            'combinator' => 'and',
+            'rules' => [$this->conceptRule(320128, 'Hypertensive disorder', 'Condition')],
+        ]);
+
+        $this->assertSame(['My diabetes cohort'], $this->searchQueryNames('diabetes'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function search_term_only_returns_the_users_own_queries(): void
+    {
+        // The search ORs name and concept matches. If that OR were not kept in
+        // its own group, the name branch would escape the user_id condition
+        // and list other users' queries, so their query matches by name too.
+        $this->enableMiddleware();
+        $this->disableObservers();
+
+        $this->createListedQuery('mine', [
+            'combinator' => 'and',
+            'rules' => [$this->conceptRule(201826, 'Type 2 diabetes mellitus', 'Condition')],
+        ]);
+
+        $otherUser = User::factory()->create();
+        $theirs = Query::factory()->create([
+            'user_id' => $otherUser->id,
+            'name' => 'their diabetes query',
+            'definition' => [
+                'combinator' => 'and',
+                'rules' => [$this->conceptRule(201826, 'Type 2 diabetes mellitus', 'Condition')],
+            ],
+        ]);
+        Task::factory()->create(['query_id' => $theirs->id, 'task_type' => TaskType::A]);
+
+        $this->assertSame(['mine'], $this->searchQueryNames('diabetes'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function search_term_longer_than_255_characters_is_rejected(): void
+    {
+        $this->enableMiddleware();
+
+        $this->actingAsJwt($this->user)
+            ->getJson(self::BASE_URL.'?search_term='.str_repeat('a', 256))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['search_term']);
+    }
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function it_validates_input_when_submitting_query(): void
     {
