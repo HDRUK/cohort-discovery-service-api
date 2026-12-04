@@ -1,6 +1,6 @@
 <?php
 
-use App\Console\Commands\CollectionNoActivityMonitor;
+use App\ApiCommands\CollectionNoActivityMonitor;
 use App\Enums\FrequencyMode;
 use App\Enums\TaskType;
 use App\Models\Task;

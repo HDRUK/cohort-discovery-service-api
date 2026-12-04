@@ -1,6 +1,6 @@
 <?php
 
-use App\Console\Commands\CollectionTaskBacklogMonitor;
+use App\ApiCommands\CollectionTaskBacklogMonitor;
 use App\Models\Collection;
 use App\Models\Query;
 use App\Models\Task;

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Console\Commands;
+namespace App\ApiCommands;
 
 use App\Contracts\ApiCommand;
 use App\Enums\DistributionQueryType;
