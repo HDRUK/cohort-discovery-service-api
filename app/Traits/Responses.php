@@ -38,6 +38,14 @@ trait Responses
         ], Response::HTTP_CREATED);
     }
 
+    public function AcceptedResponse(mixed $data): JsonResponse
+    {
+        return response()->json([
+            'message' => 'accepted',
+            'data' => $data,
+        ], Response::HTTP_ACCEPTED);
+    }
+
     public function BadRequestResponse(): JsonResponse
     {
         return response()->json([

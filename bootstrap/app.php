@@ -23,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->api(prepend: [LogHttpRequests::class, AuditRequests::class]);
         $middleware->web(prepend: [LogHttpRequests::class, AuditRequests::class]);
+        $middleware->replace(\Illuminate\Http\Middleware\ValidatePostSize::class, \App\Http\Middleware\ValidatePostSize::class);
         $middleware->append(\App\Http\Middleware\ProfileRequest::class);
         //$middleware->append(\Hdruk\LaravelPluginCore\Middleware\InjectPlugins::class);
     })
