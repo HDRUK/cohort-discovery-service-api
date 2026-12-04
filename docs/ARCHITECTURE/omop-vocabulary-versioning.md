@@ -30,17 +30,17 @@ The NLP checks a count fingerprint every 300 s (`STORE_REFRESH_TTL`) and reloads
 ## Versions and activation
 
 - **One database per version**, named `{prefix}cdm{major}{minor}_v{id}` (e.g. `omop_cdm54_v12`, from `omop.versions.database_prefix` and `omop.cdm_version`). It's created as utf8mb4 and built by running `database/migrations_omop`, the one canonical schema. `VocabularyDatabaseManager` refuses to touch the live database or any name outside that pattern.
-- **Baseline.** The deployment step `2026_12_01_000001_register_baseline_vocabulary_version` registers the vocabulary that was already loaded as a version (`source=baseline`), whenever any vocabulary table exists, so it can always be rolled back to.
+- **Baseline.** The deployment step `2026_12_01_000001_register_baseline_vocabulary_version` registers the vocabulary that was already loaded as a version (`source=baseline`), whenever any vocabulary table exists, so it can always be rolled back to. It records estimated row counts (`information_schema.TABLES.TABLE_ROWS`), not `COUNT(*)`, so it finishes in seconds on a full vocabulary and holds the vocabulary lock only briefly.
 - **Activation** (`VocabularyVersionActivator`, queued as `ActivateVocabularyVersion`):
   1. Lock and preflight: the CDM version matches, the version has a database, no managed table is missing, and the schema conforms. Rolling back to the baseline skips the table and schema checks.
   2. Create the outgoing database.
-  3. One multi-table `RENAME TABLE` moves the live tables out and the version's tables in. It's atomic and metadata-only.
+  3. One multi-table `RENAME TABLE` moves the live tables out and the version's tables in. It's atomic and metadata-only. It runs with `lock_wait_timeout = 10`, so it fails with "Nothing was swapped" instead of queuing behind a long read (such as an NLP reload) and stalling every new query on the vocabulary.
   4. Update the statuses in one transaction. If that fails, the swap is reversed.
   5. Run `RefreshLatestDistributionsView` and `RefreshDistributionConceptsView`.
   6. Rebuild the local `concept_ancestors` into `_new` and swap it in, which prunes stale edges.
   7. Log the activity.
 - **Rollback** is the same swap, targeting an archived version.
-- **Locking.** `VocabularyLock` (`Cache::lock('omop-vocabulary')`) is shared by activation and the materialised refresh. The lock is released before the refreshes run, because Laravel cache locks aren't re-entrant.
+- **Locking.** `VocabularyLock` (`Cache::lock('omop-vocabulary')`) is shared by activation and the materialised refresh. The lock is released before the refreshes run, because Laravel cache locks aren't re-entrant. A queued `RefreshLatestDistributionsView` that can't get the lock within `lock_wait_seconds` goes back on the queue for 60s (up to 10 tries) instead of failing, and its uniqueness lock expires after 30 minutes, so a lost job can't block later refreshes.
 - **Schema conformance.** `OmopSchemaInspector` compares a database with a throwaway one built from the migrations. It runs at baseline registration (as warnings), as the activation preflight (as a block) and through `app:omop-vocabulary-check-schema`.
 
 ## Import pipeline
@@ -146,6 +146,8 @@ Allowed status changes (`OmopVocabularyVersionStatus::allowedNext()`):
 | `app:omop-vocabulary-list` | Versions, status and release |
 | `app:omop-vocabulary-activate {version} {--sync} {--confirm-impact}` | Activate, or roll back |
 | `app:omop-vocabulary-check-schema {version?}` | Schema conformance; exits 1 on any difference |
+| `app:omop-vocabulary-watch {version?} {--interval=5}` | Redraws a version's import or activation progress until it settles |
+| `app:omop-vocabulary-resume {version}` | Moves an `importing` version whose process died (after confirmation), or a `failed` one, back through `retry()` in this process |
 
 ## Uploads
 
@@ -155,7 +157,7 @@ Allowed status changes (`OmopVocabularyVersionStatus::allowedNext()`):
 
 ## Endpoints
 
-Every endpoint is admin-only (`OmopVocabularyVersionPolicy`; authorisation is checked before the lookup) and uses the `{message, data}` envelope.
+Every endpoint sits behind the `admin-omop-vocabulary` feature flag (Pennant `EnsureFeaturesAreActive` in `routes/api.php`, 400 while it's off), is admin-only (`OmopVocabularyVersionPolicy`; authorisation is checked before the lookup) and uses the `{message, data}` envelope. The CLI commands ignore the flag.
 
 `/v1/admin/omop/vocabulary-versions`:
 

@@ -55,17 +55,18 @@ php artisan app:import-omop-vocabs /path/to/unpacked --mode=fresh --label="Athen
 | `--chunk-size-mb=32` | Size of each loading job. Lower it if chunks time out or fail |
 | `--user={id}` | Record which admin started the import (otherwise it shows as a CLI import) |
 | `--follow` | Print progress until the version is ready |
-| `--sync` | Run the pipeline in the foreground without Horizon. For local dev only |
+| `--sync` | Run the whole pipeline in this process, without Horizon. Use it on the `db-migration` VM (see [`docs/RUNBOOKS/dp-1280-omop-vocabulary-switch.md`](../RUNBOOKS/dp-1280-omop-vocabulary-switch.md)) and for local development |
 
 The command validates and uploads the files, creates a version marked as a manual CLI import, and queues the same Horizon pipeline the portal uses. **It never touches the live tables.**
 
 ## 4. Watch progress
 
-The version page shows each phase: plan, copy (append only), load, index, finalise, delta, impact. The index phase rebuilds the indexes that were dropped to speed up the load; on a full release it can take a while with no byte progress. It also shows per-file progress bars, malformed-row counts and errors. On the CLI, use `--follow`, or run `app:omop-vocabulary-list`.
+The version page shows each phase: plan, copy (append only), load, index, finalise, delta, impact. The index phase rebuilds the indexes that were dropped to speed up the load; on a full release it can take a while with no byte progress. It also shows per-file progress bars, malformed-row counts and errors. On the CLI, run `app:omop-vocabulary-watch {version}` in a second terminal. It redraws per-file load progress, each table's index rebuild and how long it took, the review rows written so far and the MySQL statement running during finalise, delta and impact. `--follow` and `app:omop-vocabulary-list` give a one-line summary.
 
 | Problem | What to do |
 |---|---|
 | Chunks fail with timeouts or memory errors | **Retry** with a smaller chunk size, e.g. 16MB. Only unfinished work is re-run. |
+| A `--sync` import was killed, e.g. the VM stopped | Once the process has gone, run `app:omop-vocabulary-resume {version}`. It carries on in this process from the interrupted phase. |
 | Header validation fails | Re-download from Athena. Don't hand-edit files. |
 | Many malformed rows | Check the samples on the **Chunks** tab. A handful is normal; thousands usually means a corrupted file. |
 | You need to stop it | **Cancel** on the version page. There is no CLI command for it yet. The version's database is dropped. The uploaded files are kept for 30 days so you can re-run. |
