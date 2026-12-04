@@ -8,9 +8,9 @@ class VocabularyLock
 {
     public const KEY = 'omop-vocabulary';
 
-    public function run(callable $callback): mixed
+    public function run(callable $callback, ?int $waitSeconds = null): mixed
     {
         return Cache::lock(self::KEY, config('omop.versions.lock_seconds'))
-            ->block(config('omop.versions.lock_wait_seconds'), $callback);
+            ->block($waitSeconds ?? config('omop.versions.lock_wait_seconds'), $callback);
     }
 }

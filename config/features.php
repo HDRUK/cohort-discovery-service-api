@@ -24,6 +24,6 @@ return [
         'query-rate-limit' => ['default' => false],
         'collection-task-backlog-limit' => ['default' => false, 'overridable' => false],
         'request-audit-retention' => ['default' => false, 'overridable' => false],
-        'admin-omop-vocabulary' => ['default' => false],
+        'admin-omop-vocabulary' => ['default' => false, 'overridable' => false],
     ],
 ];

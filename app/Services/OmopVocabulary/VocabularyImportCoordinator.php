@@ -78,11 +78,13 @@ class VocabularyImportCoordinator
             return;
         }
 
-        $chunk->update([
-            'status' => OmopVocabularyImportChunkStatus::FAILED,
-            'error' => $message,
-            'finished_at' => now(),
-        ]);
+        if ($chunk->status !== OmopVocabularyImportChunkStatus::DONE) {
+            $chunk->update([
+                'status' => OmopVocabularyImportChunkStatus::FAILED,
+                'error' => $message,
+                'finished_at' => now(),
+            ]);
+        }
 
         $this->fail($chunk->version_id, $this->describeChunk($chunk).' failed: '.$message);
     }

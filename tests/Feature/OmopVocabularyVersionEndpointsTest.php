@@ -9,6 +9,7 @@ use App\Models\OmopVocabularyVersion;
 use App\Models\User;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Laravel\Pennant\Feature;
 use Tests\TestCase;
 
 class OmopVocabularyVersionEndpointsTest extends TestCase
@@ -23,9 +24,21 @@ class OmopVocabularyVersionEndpointsTest extends TestCase
 
         $this->enableMiddleware();
         DB::table('omop_vocabulary_versions')->delete();
+        Feature::activate('admin-omop-vocabulary');
 
         $this->admin = User::factory()->create(['name' => 'Example Admin']);
         $this->admin->assignRole('admin');
+    }
+
+    public function test_admins_cannot_reach_the_endpoints_while_the_feature_is_off(): void
+    {
+        Feature::deactivate('admin-omop-vocabulary');
+        $version = $this->makeVersion(OmopVocabularyVersionStatus::READY);
+
+        $this->actingAsJwt($this->admin)->getJson(self::BASE_URL)->assertBadRequest();
+        $this->actingAsJwt($this->admin)->getJson('/api/v1/admin/omop/vocabulary-status')->assertBadRequest();
+        $this->actingAsJwt($this->admin)->postJson(self::BASE_URL."/{$version->id}/activate")->assertBadRequest();
+        $this->assertSame(OmopVocabularyVersionStatus::READY, $version->refresh()->status);
     }
 
     public function test_non_admins_are_forbidden_from_every_endpoint(): void

@@ -74,9 +74,11 @@ class OmopVocabularyImportTest extends TestCase
         $this->assertSame(3, $version->row_counts['concept_ancestor']);
         $this->assertSame(2, $version->row_counts['concept_synonym']);
         $this->assertSame(1, $version->row_counts['drug_strength']);
-        $this->assertContains(
-            ['vocabulary_id' => 'TestVocab', 'name' => 'Test vocabulary', 'release' => 'TestVocab 2026-02-01', 'concepts' => 5],
-            $version->vocabularies
+        $this->assertEquals(
+            ['vocabulary_id' => 'TestVocab', 'name' => 'Test vocabulary', 'new_release' => 'TestVocab 2026-02-01', 'concepts' => 5, 'dropped' => false],
+            collect(collect($version->vocabularies)->firstWhere('vocabulary_id', 'TestVocab'))
+                ->only(['vocabulary_id', 'name', 'new_release', 'concepts', 'dropped'])
+                ->all()
         );
         $this->assertSame([], app(OmopSchemaInspector::class)->differences($version->database_name));
         $this->assertSame($liveConcepts, DB::connection('omop')->table('concept')->count());
@@ -279,6 +281,25 @@ class OmopVocabularyImportTest extends TestCase
         $this->assertSame(5, $version->row_counts['concept']);
         $this->assertSame(2, $version->row_counts['concept_synonym']);
         $this->assertSame(3, $version->row_counts['concept_ancestor']);
+    }
+
+    public function test_resume_finishes_an_import_whose_process_was_killed_without_reloading_anything(): void
+    {
+        $this->failLoadingTableOnce('concept_synonym');
+        $version = $this->createImport($this->athenaFiles());
+        $this->runIgnoringFailure(fn () => app(VocabularyImportCoordinator::class)->queue($version));
+        $version->refresh()->forceFill(['status' => OmopVocabularyVersionStatus::IMPORTING, 'error' => null])->save();
+        $version->chunks()->where('status', OmopVocabularyImportChunkStatus::FAILED)
+            ->update(['status' => OmopVocabularyImportChunkStatus::RUNNING, 'error' => null]);
+
+        $this->artisan('app:omop-vocabulary-resume', ['version' => $version->id])
+            ->expectsConfirmation('Only resume once the original import process has stopped. Has it?', 'yes')
+            ->assertSuccessful();
+
+        $version->refresh();
+        $this->assertSame(OmopVocabularyVersionStatus::READY, $version->status);
+        $this->assertSame(5, $version->row_counts['concept']);
+        $this->assertSame(2, $version->row_counts['concept_synonym']);
     }
 
     public function test_cancelling_an_import_drops_its_database_but_keeps_the_uploaded_files(): void

@@ -31,6 +31,7 @@ use App\Http\Middleware\LogHttpRequests;
 use App\Http\Middleware\ServiceAccountBasicAuth;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Laravel\Pennant\Middleware\EnsureFeaturesAreActive;
 
 Route::middleware(['decode.jwt'])->group(function () {
     Route::get('v1/user', [UserController::class, 'getMe']);
@@ -186,22 +187,24 @@ Route::middleware(['decode.jwt'])->group(function () {
 
     Route::get('/v1/term-directory', [TermDirectoryController::class, 'index']);
 
-    Route::get('/v1/admin/omop/vocabulary-versions', [OmopVocabularyVersionController::class, 'index']);
-    Route::get('/v1/admin/omop/vocabulary-versions/{id}', [OmopVocabularyVersionController::class, 'show'])->whereNumber('id');
-    Route::get('/v1/admin/omop/vocabulary-versions/{id}/progress', [OmopVocabularyVersionController::class, 'progress'])->whereNumber('id');
-    Route::post('/v1/admin/omop/vocabulary-versions/{id}/activate', [OmopVocabularyVersionController::class, 'activate'])->whereNumber('id');
-    Route::post('/v1/admin/omop/vocabulary-versions', [OmopVocabularyVersionController::class, 'store']);
-    Route::get('/v1/admin/omop/vocabulary-versions/{id}/chunks', [OmopVocabularyVersionController::class, 'chunks'])->whereNumber('id');
-    Route::post('/v1/admin/omop/vocabulary-versions/{id}/complete-upload', [OmopVocabularyVersionController::class, 'completeUpload'])->whereNumber('id');
-    Route::post('/v1/admin/omop/vocabulary-versions/{id}/cancel', [OmopVocabularyVersionController::class, 'cancel'])->whereNumber('id');
-    Route::post('/v1/admin/omop/vocabulary-versions/{id}/retry', [OmopVocabularyVersionController::class, 'retry'])->whereNumber('id');
-    Route::post('/v1/admin/omop/vocabulary-versions/{id}/rerun', [OmopVocabularyVersionController::class, 'rerun'])->whereNumber('id');
-    Route::delete('/v1/admin/omop/vocabulary-versions/{id}', [OmopVocabularyVersionController::class, 'destroy'])->whereNumber('id');
-    Route::get('/v1/admin/omop/vocabulary-versions/{id}/vocabularies', [OmopVocabularyVersionController::class, 'vocabularies'])->whereNumber('id');
-    Route::get('/v1/admin/omop/vocabulary-versions/{id}/changes', [OmopVocabularyVersionController::class, 'changes'])->whereNumber('id');
-    Route::get('/v1/admin/omop/vocabulary-versions/{id}/impact', [OmopVocabularyVersionController::class, 'impact'])->whereNumber('id');
-    Route::get('/v1/admin/omop/unknown-concepts', [OmopUnknownConceptController::class, 'index']);
-    Route::get('/v1/admin/omop/vocabulary-status', [OmopVocabularyVersionController::class, 'liveStatus']);
+    Route::middleware(EnsureFeaturesAreActive::using('admin-omop-vocabulary'))->group(function () {
+        Route::get('/v1/admin/omop/vocabulary-versions', [OmopVocabularyVersionController::class, 'index']);
+        Route::get('/v1/admin/omop/vocabulary-versions/{id}', [OmopVocabularyVersionController::class, 'show'])->whereNumber('id');
+        Route::get('/v1/admin/omop/vocabulary-versions/{id}/progress', [OmopVocabularyVersionController::class, 'progress'])->whereNumber('id');
+        Route::post('/v1/admin/omop/vocabulary-versions/{id}/activate', [OmopVocabularyVersionController::class, 'activate'])->whereNumber('id');
+        Route::post('/v1/admin/omop/vocabulary-versions', [OmopVocabularyVersionController::class, 'store']);
+        Route::get('/v1/admin/omop/vocabulary-versions/{id}/chunks', [OmopVocabularyVersionController::class, 'chunks'])->whereNumber('id');
+        Route::post('/v1/admin/omop/vocabulary-versions/{id}/complete-upload', [OmopVocabularyVersionController::class, 'completeUpload'])->whereNumber('id');
+        Route::post('/v1/admin/omop/vocabulary-versions/{id}/cancel', [OmopVocabularyVersionController::class, 'cancel'])->whereNumber('id');
+        Route::post('/v1/admin/omop/vocabulary-versions/{id}/retry', [OmopVocabularyVersionController::class, 'retry'])->whereNumber('id');
+        Route::post('/v1/admin/omop/vocabulary-versions/{id}/rerun', [OmopVocabularyVersionController::class, 'rerun'])->whereNumber('id');
+        Route::delete('/v1/admin/omop/vocabulary-versions/{id}', [OmopVocabularyVersionController::class, 'destroy'])->whereNumber('id');
+        Route::get('/v1/admin/omop/vocabulary-versions/{id}/vocabularies', [OmopVocabularyVersionController::class, 'vocabularies'])->whereNumber('id');
+        Route::get('/v1/admin/omop/vocabulary-versions/{id}/changes', [OmopVocabularyVersionController::class, 'changes'])->whereNumber('id');
+        Route::get('/v1/admin/omop/vocabulary-versions/{id}/impact', [OmopVocabularyVersionController::class, 'impact'])->whereNumber('id');
+        Route::get('/v1/admin/omop/unknown-concepts', [OmopUnknownConceptController::class, 'index']);
+        Route::get('/v1/admin/omop/vocabulary-status', [OmopVocabularyVersionController::class, 'liveStatus']);
+    });
 
     Route::post('/v1/parse-query', [QueryParserController::class, 'parse']);
 
@@ -223,7 +226,7 @@ Route::middleware(['decode.jwt'])->group(function () {
 
 Route::put('/v1/admin/omop/vocabulary-versions/{id}/files/{name}', [OmopVocabularyVersionController::class, 'uploadFile'])
     ->whereNumber('id')
-    ->middleware('signed:relative')
+    ->middleware(['signed:relative', EnsureFeaturesAreActive::using('admin-omop-vocabulary')])
     ->name('omop.vocabulary-versions.upload-file');
 
 Route::prefix('auth')->group(function () {

@@ -32,6 +32,10 @@ class VocabularyDatabaseManager
 
     public const PRIMARY_KEY = 'PRIMARY';
 
+    private const SWAP_LOCK_WAIT_SECONDS = 10;
+
+    private const LOCK_WAIT_TIMEOUT_ERROR = 1205;
+
     private const MIGRATIONS_PATH = 'database/migrations_omop';
 
     public function liveDatabase(): string
@@ -308,10 +312,10 @@ class VocabularyDatabaseManager
             $this->assertHoldsNoVocabulary($outgoingDatabase);
         }
 
-        DB::statement('RENAME TABLE '.implode(', ', array_merge(
+        $this->renameTables(array_merge(
             $this->moves($live, $outgoingDatabase ?? $live, $liveTables),
             $this->moves($incomingDatabase, $live, $incomingTables)
-        )));
+        ));
     }
 
     public function archiveLiveInto(string $database): void
@@ -325,7 +329,27 @@ class VocabularyDatabaseManager
 
         $this->assertHoldsNoVocabulary($database);
 
-        DB::statement('RENAME TABLE '.implode(', ', $this->moves($live, $database, $liveTables)));
+        $this->renameTables($this->moves($live, $database, $liveTables));
+    }
+
+    private function renameTables(array $moves): void
+    {
+        $previousWait = (int) DB::selectOne('SELECT @@SESSION.lock_wait_timeout AS seconds')->seconds;
+        DB::statement('SET SESSION lock_wait_timeout = '.self::SWAP_LOCK_WAIT_SECONDS);
+
+        try {
+            DB::statement('RENAME TABLE '.implode(', ', $moves));
+        } catch (QueryException $e) {
+            if (($e->errorInfo[1] ?? null) !== self::LOCK_WAIT_TIMEOUT_ERROR) {
+                throw $e;
+            }
+
+            throw new VocabularyActivationException(
+                'Timed out after '.self::SWAP_LOCK_WAIT_SECONDS.'s waiting for queries on the live vocabulary to finish. Nothing was swapped; try again.'
+            );
+        } finally {
+            DB::statement('SET SESSION lock_wait_timeout = '.$previousWait);
+        }
     }
 
     public function connectTo(string $database): string

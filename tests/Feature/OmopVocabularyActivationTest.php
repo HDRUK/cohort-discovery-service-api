@@ -28,6 +28,8 @@ class OmopVocabularyActivationTest extends TestCase
 
     private const RENAMED = 'Renamed in the candidate release';
 
+    private const LEGACY_LIVE_DATABASE = 'omop-test-full-vocabulary';
+
     private string $originalName;
 
     protected function setUp(): void
@@ -86,6 +88,62 @@ class OmopVocabularyActivationTest extends TestCase
             self::RENAMED,
             DB::table('latest_distributions_materialised')->where('concept_id', self::CONCEPT_ID)->value('concept_name')
         );
+    }
+
+    public function test_activation_and_rollback_work_on_a_hyphenated_live_database_with_a_utf8mb3_default(): void
+    {
+        $original = config('database.connections.omop.database');
+        $this->useLiveDatabase(self::LEGACY_LIVE_DATABASE, copiedFrom: $original);
+
+        try {
+            $this->seedDistributionFor(self::CONCEPT_ID);
+            $candidate = $this->createRenamingCandidate();
+
+            ActivateVocabularyVersion::dispatchSync($candidate->id, null);
+
+            $this->assertSame(self::RENAMED, $this->liveConceptName(self::CONCEPT_ID));
+            $this->assertSame(
+                self::RENAMED,
+                DB::table('latest_distributions_materialised')->where('concept_id', self::CONCEPT_ID)->value('concept_name')
+            );
+
+            $baseline = OmopVocabularyVersion::where('source', OmopVocabularyVersionSource::BASELINE)->sole();
+            ActivateVocabularyVersion::dispatchSync($baseline->id, null);
+
+            $this->assertSame($this->originalName, $this->liveConceptName(self::CONCEPT_ID));
+            $this->assertSame(OmopVocabularyVersionStatus::ACTIVE, $baseline->refresh()->status);
+            $this->assertSame(self::LEGACY_LIVE_DATABASE, $baseline->database_name);
+            $this->assertSame(
+                $this->originalName,
+                DB::table('latest_distributions_materialised')->where('concept_id', self::CONCEPT_ID)->value('concept_name')
+            );
+        } finally {
+            DB::statement('DROP DATABASE IF EXISTS `'.self::LEGACY_LIVE_DATABASE.'`');
+            $this->useLiveDatabase($original);
+        }
+    }
+
+    public function test_activation_gives_up_instead_of_waiting_behind_a_long_read_of_the_live_vocabulary(): void
+    {
+        $candidate = $this->createRenamingCandidate();
+
+        config(['database.connections.omop_reader' => config('database.connections.omop')]);
+        $reader = DB::connection('omop_reader');
+        $reader->beginTransaction();
+        $reader->table('concept')->where('concept_id', self::CONCEPT_ID)->value('concept_name');
+
+        try {
+            ActivateVocabularyVersion::dispatchSync($candidate->id, null);
+            $this->fail('Activation should have given up waiting for the live vocabulary.');
+        } catch (VocabularyActivationException $e) {
+            $this->assertStringContainsString('Nothing was swapped', $e->getMessage());
+        } finally {
+            $reader->rollBack();
+            DB::purge('omop_reader');
+        }
+
+        $this->assertSame(OmopVocabularyVersionStatus::READY, $candidate->refresh()->status);
+        $this->assertSame($this->originalName, $this->liveConceptName(self::CONCEPT_ID));
     }
 
     public function test_activating_an_archived_version_rolls_back(): void
@@ -185,10 +243,7 @@ class OmopVocabularyActivationTest extends TestCase
         $this->assertSame(1, OmopVocabularyVersion::count());
         $this->assertSame(OmopVocabularyVersionStatus::ACTIVE, $baseline->status);
         $this->assertSame('v5.0 27-FEB-26', $baseline->athena_release);
-        $this->assertSame(
-            DB::connection('omop')->table('concept')->count(),
-            $baseline->row_counts['concept']
-        );
+        $this->assertIsInt($baseline->row_counts['concept']);
     }
 
     public function test_distribution_refresh_waits_for_the_vocabulary_lock(): void
@@ -209,6 +264,26 @@ class OmopVocabularyActivationTest extends TestCase
         }
     }
 
+    public function test_a_queued_refresh_goes_back_on_the_queue_while_the_vocabulary_is_locked(): void
+    {
+        $this->seedDistributionFor(self::CONCEPT_ID);
+        DB::table('latest_distributions_materialised')->truncate();
+        config(['omop.versions.lock_wait_seconds' => 1]);
+
+        $lock = Cache::lock(VocabularyLock::KEY, 30);
+        $lock->get();
+
+        try {
+            $job = (new RefreshLatestDistributionsView())->withFakeQueueInteractions();
+            $job->handle(app(VocabularyLock::class));
+
+            $job->assertReleased();
+            $this->assertSame(0, DB::table('latest_distributions_materialised')->count());
+        } finally {
+            $lock->release();
+        }
+    }
+
     private function createRenamingCandidate(?callable $alsoMutate = null): OmopVocabularyVersion
     {
         return $this->createReadyVersionFromLive([], function (string $database) use ($alsoMutate) {
@@ -220,6 +295,21 @@ class OmopVocabularyActivationTest extends TestCase
                 $alsoMutate($database);
             }
         });
+    }
+
+    private function useLiveDatabase(string $database, ?string $copiedFrom = null): void
+    {
+        if ($copiedFrom !== null) {
+            DB::statement("CREATE DATABASE `{$database}` CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci");
+
+            foreach ($this->vocabularyManager()->managedTablesIn($copiedFrom) as $table) {
+                DB::statement("CREATE TABLE `{$database}`.`{$table}` LIKE `{$copiedFrom}`.`{$table}`");
+                DB::statement("INSERT INTO `{$database}`.`{$table}` SELECT * FROM `{$copiedFrom}`.`{$table}`");
+            }
+        }
+
+        config(['database.connections.omop.database' => $database]);
+        DB::purge('omop');
     }
 
     private function seedDistributionFor(int $conceptId): void

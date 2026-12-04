@@ -5,8 +5,10 @@ namespace App\Jobs;
 use App\Models\Collection;
 use App\Services\OmopVocabulary\VocabularyLock;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Laravel\Pennant\Feature;
@@ -14,6 +16,18 @@ use Laravel\Pennant\Feature;
 class RefreshLatestDistributionsView implements ShouldQueue, ShouldBeUniqueUntilProcessing
 {
     use Queueable;
+
+    private const LOCKED_RETRY_DELAY_SECONDS = 60;
+
+    private const QUEUED_LOCK_WAIT_SECONDS = 5;
+
+    public int $tries = 10;
+
+    public int $maxExceptions = 1;
+
+    public bool $failOnTimeout = true;
+
+    public int $uniqueFor = 1800;
 
     // The distributions and concept tables live in separate databases which may
     // use different utf8mb4 collations, so the reported-vs-central comparison is
@@ -64,7 +78,17 @@ class RefreshLatestDistributionsView implements ShouldQueue, ShouldBeUniqueUntil
 
     public function handle(VocabularyLock $lock): void
     {
-        $lock->run(fn () => $this->refresh());
+        $runsInline = $this->job === null || $this->job instanceof SyncJob;
+
+        try {
+            $lock->run(fn () => $this->refresh(), $runsInline ? null : self::QUEUED_LOCK_WAIT_SECONDS);
+        } catch (LockTimeoutException $e) {
+            if ($runsInline) {
+                throw $e;
+            }
+
+            $this->release(self::LOCKED_RETRY_DELAY_SECONDS);
+        }
     }
 
     private function refresh(): void

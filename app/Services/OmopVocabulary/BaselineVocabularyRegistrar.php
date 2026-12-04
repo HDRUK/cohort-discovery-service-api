@@ -40,7 +40,9 @@ class BaselineVocabularyRegistrar
             'cdm_version' => config('omop.cdm_version'),
             'database_name' => $live,
             'athena_release' => $this->manager->releaseOf($live),
-            'row_counts' => $this->manager->rowCounts($live),
+            'row_counts' => collect($this->manager->managedTablesIn($live))
+                ->mapWithKeys(fn (string $table) => [$table => $this->manager->estimatedRowsOf($live, $table)])
+                ->all(),
             'warnings' => $warnings === [] ? null : $warnings,
             'activated_at' => now(),
         ]);
