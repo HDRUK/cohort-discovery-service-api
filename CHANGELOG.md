@@ -1,3 +1,10 @@
+## [1.19.1](https://github.com/HDRUK/cohort-discovery-service-api/compare/v1.19.0...v1.19.1) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* **DP-1298:** identify integrated users by external id (#386) ([cf78be2](https://github.com/HDRUK/cohort-discovery-service-api/commit/cf78be236633adf28c7b5878f0a93c8a949d9b30)), closes [DP-1298](undefinedDP-1298)
+* **DP-1309:** stop auditing BUNNY nextjob polls and purge the backlog (#391) ([faed3b4](https://github.com/HDRUK/cohort-discovery-service-api/commit/faed3b438cef7a56783c501222cfffe0de2a10da)), closes [DP-1309](undefinedDP-1309)
+
 ## [1.19.0](https://github.com/HDRUK/cohort-discovery-service-api/compare/v1.18.1...v1.19.0) (2026-11-30)
 
 ### ✨ Features
