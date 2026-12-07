@@ -10,6 +10,9 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class PopulateLocalConceptAncestors implements ShouldQueue
 {
@@ -18,7 +21,40 @@ class PopulateLocalConceptAncestors implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
+    public const LOCK_KEY = 'populate-local-concept-ancestors';
+
+    private const LOCK_SECONDS = 3600;
+
+    public int $lockWaitSeconds = 600;
+
     public function handle(): void
+    {
+        Cache::lock(self::LOCK_KEY, self::LOCK_SECONDS)->block($this->lockWaitSeconds, fn () => $this->rebuild());
+    }
+
+    private function rebuild(): void
+    {
+        $table = (new LocalConceptAncestor())->getTable();
+        $staging = "{$table}_new";
+        $retired = "{$table}_old";
+
+        DB::statement("DROP TABLE IF EXISTS `{$staging}`");
+        DB::statement("CREATE TABLE `{$staging}` LIKE `{$table}`");
+
+        try {
+            $this->fill($staging);
+
+            DB::statement("DROP TABLE IF EXISTS `{$retired}`");
+            DB::statement("RENAME TABLE `{$table}` TO `{$retired}`, `{$staging}` TO `{$table}`");
+            DB::statement("DROP TABLE IF EXISTS `{$retired}`");
+        } catch (Throwable $e) {
+            DB::statement("DROP TABLE IF EXISTS `{$staging}`");
+
+            throw $e;
+        }
+    }
+
+    private function fill(string $table): void
     {
         $conceptIds = Distribution::whereNotNull('concept_id')
             ->where('concept_id', '>', 0)
@@ -39,7 +75,7 @@ class PopulateLocalConceptAncestors implements ShouldQueue
             ->orderBy('ancestor_concept_id')
             ->orderBy('descendant_concept_id')
             ->toBase()
-            ->chunk(500, function ($rows) {
+            ->chunk(500, function ($rows) use ($table) {
                 $payload = [];
                 foreach ($rows as $r) {
                     $payload[] = [
@@ -53,7 +89,7 @@ class PopulateLocalConceptAncestors implements ShouldQueue
                     ->all();
 
                 if (! empty($payload)) {
-                    LocalConceptAncestor::insertOrIgnore($payload);
+                    DB::table($table)->insertOrIgnore($payload);
                 }
             });
     }
