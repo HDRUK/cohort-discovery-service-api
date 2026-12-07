@@ -195,6 +195,11 @@ class VocabularyActivator
             );
         }
 
+        $incomplete = $this->schema->incompleteTablesWarning($target->database_name);
+        if ($incomplete !== null) {
+            throw new VocabularyActivationException("Version {$target->id} can't go live: {$incomplete['message']}");
+        }
+
         $differences = $this->schema->differences($target->database_name);
         if ($differences !== []) {
             throw new VocabularyActivationException(

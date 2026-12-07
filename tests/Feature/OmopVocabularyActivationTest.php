@@ -177,6 +177,23 @@ class OmopVocabularyActivationTest extends TestCase
         $this->assertSame(OmopVocabularyVersionStatus::READY, $candidate->refresh()->status);
     }
 
+    public function test_activation_is_blocked_when_a_required_table_is_empty(): void
+    {
+        $candidate = $this->createRenamingCandidate(
+            fn (string $database) => DB::statement("TRUNCATE TABLE `{$database}`.`concept_ancestor`")
+        );
+
+        try {
+            $this->activate($candidate->id, null);
+            $this->fail('Activation should have been blocked.');
+        } catch (VocabularyActivationException $e) {
+            $this->assertStringContainsString('empty (concept_ancestor)', $e->getMessage());
+        }
+
+        $this->assertSame($this->originalName, $this->liveConceptName(self::CONCEPT_ID));
+        $this->assertSame(OmopVocabularyVersionStatus::READY, $candidate->refresh()->status);
+    }
+
     public function test_activation_is_blocked_when_the_candidate_schema_differs(): void
     {
         $candidate = $this->createRenamingCandidate(
