@@ -55,17 +55,15 @@ class VocabularyImportCoordinator
     public function chunkFailed(int $chunkId, string $message): void
     {
         $chunk = OmopVocabularyImportChunk::find($chunkId);
-        if ($chunk === null) {
+        if ($chunk === null || $chunk->status === OmopVocabularyImportChunkStatus::DONE) {
             return;
         }
 
-        if ($chunk->status !== OmopVocabularyImportChunkStatus::DONE) {
-            $chunk->update([
-                'status' => OmopVocabularyImportChunkStatus::FAILED,
-                'error' => $message,
-                'finished_at' => now(),
-            ]);
-        }
+        $chunk->update([
+            'status' => OmopVocabularyImportChunkStatus::FAILED,
+            'error' => $message,
+            'finished_at' => now(),
+        ]);
 
         $this->fail($chunk->version_id, $this->describeChunk($chunk).' failed: '.$message);
     }

@@ -205,6 +205,18 @@ class OmopVocabularyImportTest extends TestCase
         $this->assertSame(5, DB::table("{$version->database_name}.concept")->count());
     }
 
+    public function test_a_duplicate_job_failing_on_a_chunk_that_already_loaded_does_not_fail_the_version(): void
+    {
+        $version = $this->import($this->athenaFiles());
+        $version->update(['status' => OmopVocabularyVersionStatus::IMPORTING, 'phase' => OmopVocabularyImportPhase::LOAD]);
+        $chunk = $version->chunks()->where('file', 'CONCEPT.csv')->first();
+
+        app(VocabularyImportCoordinator::class)->chunkFailed($chunk->id, 'Lock wait timeout exceeded');
+
+        $this->assertSame(OmopVocabularyVersionStatus::IMPORTING, $version->refresh()->status);
+        $this->assertSame(OmopVocabularyImportChunkStatus::DONE, $chunk->refresh()->status);
+    }
+
     public function test_a_failed_chunk_fails_the_version_and_retry_finishes_it_with_exact_counts(): void
     {
         $this->failLoadingTableOnce('concept_synonym');
