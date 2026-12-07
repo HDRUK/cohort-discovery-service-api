@@ -12,7 +12,6 @@ return new class () extends Migration {
             $table->string('label');
             $table->string('source', 16);
             $table->string('previous_status', 16)->nullable();
-            $table->string('phase', 16)->nullable();
             $table->string('cdm_version', 16);
             $table->string('database_name')->nullable();
             $table->string('source_disk')->nullable();

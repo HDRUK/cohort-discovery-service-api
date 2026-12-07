@@ -3,7 +3,6 @@
 namespace App\Services\Vocabulary;
 
 use App\Enums\OmopVocabulary\ChunkStatus;
-use App\Enums\OmopVocabulary\ImportPhase;
 use App\Jobs\FinaliseVocabularyVersion;
 use App\Jobs\ProcessVocabularyImportChunk;
 use App\Jobs\RunVocabularyImport;
@@ -23,28 +22,31 @@ class ImportCoordinator
 
     public function queue(OmopVocabularyVersion $version): void
     {
-        $version->moveTo(OmopVocabularyVersion::STATUS_QUEUED, ['error' => null]);
+        $this->transition($version, OmopVocabularyVersion::STATUS_QUEUED, ['error' => null]);
 
         RunVocabularyImport::dispatch($version->id);
     }
 
     public function run(OmopVocabularyVersion $version): void
     {
-        if (! $version->moveToIfAllowed(OmopVocabularyVersion::STATUS_IMPORTING)) {
+        $stage = $this->stageToRun($version);
+        if (! $version->canTransitionTo($stage)) {
             return;
         }
 
-        if ($version->phase === null || $version->phase === ImportPhase::PLAN) {
-            $version->update(['phase' => ImportPhase::PLAN]);
+        $this->transition($version, $stage);
+
+        if ($stage === OmopVocabularyVersion::STATUS_PLANNING) {
             $this->planner->plan($version);
+            $this->transition($version->refresh(), OmopVocabularyVersion::STATUS_LOADING);
         }
 
-        $this->dispatchPhase($version->refresh());
+        $this->dispatchStage($version->refresh());
     }
 
     public function chunkFinished(OmopVocabularyImportChunk $chunk): void
     {
-        $this->advanceWhenPhaseIsDone($chunk->version_id, $chunk->phase);
+        $this->advanceWhenStageIsDone($chunk->version_id, $chunk->phase);
     }
 
     public function chunkFailed(int $chunkId, string $message): void
@@ -73,7 +75,11 @@ class ImportCoordinator
 
     public function fail(int $versionId, string $message): void
     {
-        OmopVocabularyVersion::find($versionId)?->moveToIfAllowed(OmopVocabularyVersion::STATUS_FAILED, ['error' => $message]);
+        $version = OmopVocabularyVersion::find($versionId);
+
+        if ($version !== null && $version->canTransitionTo(OmopVocabularyVersion::STATUS_FAILED)) {
+            $this->transition($version, OmopVocabularyVersion::STATUS_FAILED, ['error' => $message]);
+        }
     }
 
     public function retry(OmopVocabularyVersion $version): void
@@ -87,86 +93,94 @@ class ImportCoordinator
 
     public function finalise(OmopVocabularyVersion $version): void
     {
-        if ($version->getState() !== OmopVocabularyVersion::STATUS_IMPORTING || $version->phase !== ImportPhase::FINALISE) {
+        if (! $version->isInState(OmopVocabularyVersion::STATUS_FINALISING)) {
             return;
         }
 
         $database = $version->database_name;
 
-        $version->update([
+        $this->transition($version, OmopVocabularyVersion::STATUS_READY, [
             'athena_release' => $this->schema->releaseOf($database) ?? $version->athena_release,
             'row_counts' => $this->schema->rowCounts($database),
             'vocabularies' => $this->vocabularies($database),
             'warnings' => $this->finalWarnings($version),
+            'error' => null,
         ]);
-
-        $version->moveToIfAllowed(
-            OmopVocabularyVersion::STATUS_READY,
-            ['phase' => null, 'error' => null],
-            fn (OmopVocabularyVersion $locked) => $locked->phase === ImportPhase::FINALISE
-        );
     }
 
-    private function dispatchPhase(OmopVocabularyVersion $version): void
+    private function stageToRun(OmopVocabularyVersion $version): string
     {
-        if ($version->getState() !== OmopVocabularyVersion::STATUS_IMPORTING || $version->phase === null) {
-            return;
+        if (! $version->chunks()->exists()) {
+            return OmopVocabularyVersion::STATUS_PLANNING;
         }
 
-        if ($version->phase === ImportPhase::FINALISE) {
+        foreach ([OmopVocabularyVersion::STATUS_LOADING, OmopVocabularyVersion::STATUS_INDEXING] as $stage) {
+            if ($version->chunks()->where('phase', $stage)->where('status', '!=', ChunkStatus::DONE)->exists()) {
+                return $stage;
+            }
+        }
+
+        return OmopVocabularyVersion::STATUS_FINALISING;
+    }
+
+    private function dispatchStage(OmopVocabularyVersion $version): void
+    {
+        $stage = $version->getState();
+
+        if ($stage === OmopVocabularyVersion::STATUS_FINALISING) {
             FinaliseVocabularyVersion::dispatch($version->id);
 
             return;
         }
 
+        if (! in_array($stage, [OmopVocabularyVersion::STATUS_LOADING, OmopVocabularyVersion::STATUS_INDEXING], true)) {
+            return;
+        }
+
         $pending = $version->chunks()
-            ->where('phase', $version->phase)
+            ->where('phase', $stage)
             ->where('status', ChunkStatus::PENDING)
             ->orderBy('id')
             ->pluck('id');
 
         if ($pending->isEmpty()) {
-            $this->advanceWhenPhaseIsDone($version->id, $version->phase);
+            $this->advanceWhenStageIsDone($version->id, $stage);
 
             return;
         }
 
         foreach ($pending as $chunkId) {
-            ProcessVocabularyImportChunk::dispatch($chunkId, $version->phase);
+            ProcessVocabularyImportChunk::dispatch($chunkId, $stage);
         }
     }
 
-    private function advanceWhenPhaseIsDone(int $versionId, ImportPhase $phase): void
+    private function advanceWhenStageIsDone(int $versionId, string $stage): void
     {
         $unfinished = OmopVocabularyImportChunk::where('version_id', $versionId)
-            ->where('phase', $phase)
+            ->where('phase', $stage)
             ->where('status', '!=', ChunkStatus::DONE)
             ->exists();
 
-        if ($unfinished || $phase->next() === null) {
+        $version = OmopVocabularyVersion::findOrFail($versionId);
+        if ($unfinished || ! $version->isInState($stage)) {
             return;
         }
 
-        $version = OmopVocabularyVersion::findOrFail($versionId);
-        $advanced = $version->whileLocked(function (OmopVocabularyVersion $locked) use ($phase) {
-            if ($locked->getState() !== OmopVocabularyVersion::STATUS_IMPORTING || $locked->phase !== $phase) {
-                return false;
-            }
+        $stages = OmopVocabularyVersion::IMPORT_STAGES;
+        $this->transition($version, $stages[array_search($stage, $stages, true) + 1]);
+        $this->dispatchStage($version);
+    }
 
-            $locked->update(['phase' => $phase->next()]);
+    private function transition(OmopVocabularyVersion $version, string $to, array $attributes = []): void
+    {
+        $from = $version->getState();
+        $version->fill($attributes)->transitionTo($to);
 
-            return true;
-        });
-
-        if ($advanced) {
-            Log::info('OMOP vocabulary import moved to the next phase', [
-                'version_id' => $versionId,
-                'from' => $phase->value,
-                'to' => $phase->next()->value,
-            ]);
-
-            $this->dispatchPhase($version->refresh());
-        }
+        Log::info('OMOP vocabulary version status changed', [
+            'version_id' => $version->id,
+            'from' => $from,
+            'to' => $to,
+        ]);
     }
 
     private function vocabularies(string $database): array
@@ -213,7 +227,7 @@ class ImportCoordinator
 
     private function describeChunk(OmopVocabularyImportChunk $chunk): string
     {
-        if ($chunk->phase === ImportPhase::INDEX) {
+        if ($chunk->phase === OmopVocabularyVersion::STATUS_INDEXING) {
             return "Building the indexes on {$chunk->table_name}";
         }
 

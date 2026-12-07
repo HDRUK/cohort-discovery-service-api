@@ -26,10 +26,10 @@ class ResumeOmopVocabularyImport extends Command
         $interruptible = [
             OmopVocabularyVersion::STATUS_UPLOADING,
             OmopVocabularyVersion::STATUS_QUEUED,
-            OmopVocabularyVersion::STATUS_IMPORTING,
+            ...OmopVocabularyVersion::IMPORT_STAGES,
         ];
         if (! in_array($version->getState(), [...$interruptible, OmopVocabularyVersion::STATUS_FAILED], true)) {
-            $this->error("Version {$version->id} is {$version->getState()}; only an uploading, queued, importing or failed import can be resumed.");
+            $this->error("Version {$version->id} is {$version->getState()}; only an import that is still in progress or has failed can be resumed.");
 
             return self::FAILURE;
         }
@@ -39,10 +39,10 @@ class ResumeOmopVocabularyImport extends Command
                 return self::FAILURE;
             }
 
-            $version->moveTo(OmopVocabularyVersion::STATUS_FAILED, ['error' => 'Import process stopped']);
+            $coordinator->fail($version->id, 'Import process stopped');
         }
 
-        $this->info("Resuming version {$version->id} from the ".($version->phase->value ?? 'plan').' phase.');
+        $this->info("Resuming version {$version->id}. Only unfinished work runs again.");
 
         try {
             $coordinator->retry($version->refresh());
@@ -53,7 +53,7 @@ class ResumeOmopVocabularyImport extends Command
         }
 
         $version->refresh();
-        if (in_array($version->getState(), [OmopVocabularyVersion::STATUS_QUEUED, OmopVocabularyVersion::STATUS_IMPORTING], true)) {
+        if (in_array($version->getState(), [OmopVocabularyVersion::STATUS_QUEUED, ...OmopVocabularyVersion::IMPORT_STAGES], true)) {
             $this->info("Version {$version->id} is {$version->getState()} on the vocabulary queue.");
             $this->line("   Follow it with: php artisan app:omop-vocabulary-list {$version->id} --watch");
 

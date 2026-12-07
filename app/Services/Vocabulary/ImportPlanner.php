@@ -3,7 +3,6 @@
 namespace App\Services\Vocabulary;
 
 use App\Enums\OmopVocabulary\ChunkStatus;
-use App\Enums\OmopVocabulary\ImportPhase;
 use App\Enums\OmopVocabulary\LoadMethod;
 use App\Enums\OmopVocabulary\VersionSource;
 use App\Exceptions\VocabularyImportException;
@@ -39,7 +38,7 @@ class ImportPlanner
         $described = $this->athenaFiles->describe($files);
         $this->assertFilesImportable($described);
 
-        return OmopVocabularyVersion::createInStatus(OmopVocabularyVersion::STATUS_UPLOADING, [
+        $version = OmopVocabularyVersion::create([
             'label' => $label,
             'source' => $source,
             'cdm_version' => config('omop.cdm_version'),
@@ -51,6 +50,9 @@ class ImportPlanner
             ],
             'created_by' => $createdBy,
         ]);
+        $version->setState(OmopVocabularyVersion::STATUS_UPLOADING);
+
+        return $version;
     }
 
     public function plan(OmopVocabularyVersion $version): void
@@ -84,7 +86,6 @@ class ImportPlanner
                 'athena_release' => $release,
                 'load_method' => $this->loadMethod(),
                 'options' => array_merge($version->options ?? [], ['deferred_indexes' => $deferredIndexes]),
-                'phase' => ImportPhase::LOAD,
                 'row_counts' => null,
                 'vocabularies' => null,
             ]);
@@ -173,7 +174,7 @@ class ImportPlanner
             for ($start = 0; $start < $file['size_bytes']; $start += $chunkBytes) {
                 $chunks[] = [
                     'version_id' => $version->id,
-                    'phase' => ImportPhase::LOAD->value,
+                    'phase' => OmopVocabularyVersion::STATUS_LOADING,
                     'table_name' => $file['table'],
                     'file' => $file['name'],
                     'range_start' => $start,
@@ -209,7 +210,7 @@ class ImportPlanner
     {
         return array_map(fn (string $table) => [
             'version_id' => $version->id,
-            'phase' => ImportPhase::INDEX->value,
+            'phase' => OmopVocabularyVersion::STATUS_INDEXING,
             'table_name' => $table,
             'file' => null,
             'range_start' => null,

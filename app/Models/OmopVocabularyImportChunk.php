@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\OmopVocabulary\ChunkStatus;
-use App\Enums\OmopVocabulary\ImportPhase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -27,7 +26,6 @@ class OmopVocabularyImportChunk extends Model
     ];
 
     protected $casts = [
-        'phase' => ImportPhase::class,
         'status' => ChunkStatus::class,
         'malformed_samples' => 'array',
         'started_at' => 'datetime',

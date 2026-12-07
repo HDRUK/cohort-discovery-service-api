@@ -44,7 +44,7 @@ class ActivateOmopVocabularyVersion extends Command
         }
 
         $interrupted = $version->getState() === OmopVocabularyVersion::STATUS_ACTIVATING;
-        if (! $interrupted && ! $version->canBeActivated()) {
+        if (! $interrupted && ! $version->canTransitionTo(OmopVocabularyVersion::STATUS_ACTIVATING)) {
             $this->error("Version {$version->id} is {$version->getState()} and can't be activated.");
 
             return self::FAILURE;

@@ -2,21 +2,15 @@
 
 namespace App\Models;
 
-use App\Enums\OmopVocabulary\ImportPhase;
 use App\Enums\OmopVocabulary\LoadMethod;
 use App\Enums\OmopVocabulary\VersionSource;
-use App\Exceptions\InvalidVocabularyStatusTransition;
-use Closure;
 use Hdruk\LaravelModelStates\Contracts\HasStateTransitions;
 use Hdruk\LaravelModelStates\Models\ModelState;
 use Hdruk\LaravelModelStates\Traits\HasState;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 class OmopVocabularyVersion extends Model implements HasStateTransitions
 {
@@ -26,7 +20,13 @@ class OmopVocabularyVersion extends Model implements HasStateTransitions
 
     public const STATUS_QUEUED = 'queued';
 
-    public const STATUS_IMPORTING = 'importing';
+    public const STATUS_PLANNING = 'planning';
+
+    public const STATUS_LOADING = 'loading';
+
+    public const STATUS_INDEXING = 'indexing';
+
+    public const STATUS_FINALISING = 'finalising';
 
     public const STATUS_READY = 'ready';
 
@@ -38,21 +38,20 @@ class OmopVocabularyVersion extends Model implements HasStateTransitions
 
     public const STATUS_FAILED = 'failed';
 
-    public const STATUSES = [
-        self::STATUS_UPLOADING,
-        self::STATUS_QUEUED,
-        self::STATUS_IMPORTING,
-        self::STATUS_READY,
-        self::STATUS_ACTIVATING,
-        self::STATUS_ACTIVE,
-        self::STATUS_ARCHIVED,
-        self::STATUS_FAILED,
+    public const IMPORT_STAGES = [
+        self::STATUS_PLANNING,
+        self::STATUS_LOADING,
+        self::STATUS_INDEXING,
+        self::STATUS_FINALISING,
     ];
 
     protected static array $transitions = [
         self::STATUS_UPLOADING => [self::STATUS_QUEUED, self::STATUS_FAILED],
-        self::STATUS_QUEUED => [self::STATUS_IMPORTING, self::STATUS_FAILED],
-        self::STATUS_IMPORTING => [self::STATUS_READY, self::STATUS_FAILED],
+        self::STATUS_QUEUED => [...self::IMPORT_STAGES, self::STATUS_FAILED],
+        self::STATUS_PLANNING => [self::STATUS_LOADING, self::STATUS_FAILED],
+        self::STATUS_LOADING => [self::STATUS_INDEXING, self::STATUS_FAILED],
+        self::STATUS_INDEXING => [self::STATUS_FINALISING, self::STATUS_FAILED],
+        self::STATUS_FINALISING => [self::STATUS_READY, self::STATUS_FAILED],
         self::STATUS_READY => [self::STATUS_ACTIVATING],
         self::STATUS_ACTIVATING => [self::STATUS_ACTIVE, self::STATUS_READY, self::STATUS_ARCHIVED],
         self::STATUS_ACTIVE => [self::STATUS_ARCHIVED],
@@ -66,7 +65,6 @@ class OmopVocabularyVersion extends Model implements HasStateTransitions
         'label',
         'source',
         'previous_status',
-        'phase',
         'cdm_version',
         'database_name',
         'source_disk',
@@ -87,7 +85,6 @@ class OmopVocabularyVersion extends Model implements HasStateTransitions
 
     protected $casts = [
         'source' => VersionSource::class,
-        'phase' => ImportPhase::class,
         'load_method' => LoadMethod::class,
         'files' => 'array',
         'options' => 'array',
@@ -103,81 +100,9 @@ class OmopVocabularyVersion extends Model implements HasStateTransitions
         return static::$transitions;
     }
 
-    public static function createInStatus(string $status, array $attributes): self
-    {
-        return DB::transaction(function () use ($status, $attributes) {
-            $version = static::create($attributes);
-            $version->setState($status);
-
-            return $version;
-        });
-    }
-
     public function modelState(): MorphOne
     {
         return $this->morphOne(ModelState::class, 'stateable');
-    }
-
-    public function scopeInStatus(Builder $query, string ...$statuses): Builder
-    {
-        return $query->whereHas('modelState.state', fn (Builder $state) => $state->whereIn('slug', $statuses));
-    }
-
-    public function scopeActive(Builder $query): Builder
-    {
-        return $this->scopeInStatus($query, self::STATUS_ACTIVE);
-    }
-
-    public function canTransitionTo(string $to): bool
-    {
-        return in_array($to, static::$transitions[$this->getState()] ?? [], true);
-    }
-
-    public function canBeActivated(): bool
-    {
-        return $this->canTransitionTo(self::STATUS_ACTIVATING);
-    }
-
-    public function moveTo(string $to, array $attributes = []): void
-    {
-        if (! $this->moveToIfAllowed($to, $attributes)) {
-            throw new InvalidVocabularyStatusTransition($this->id, $this->getState(), $to);
-        }
-    }
-
-    public function moveToIfAllowed(string $to, array $attributes = [], ?Closure $condition = null): bool
-    {
-        $from = $this->whileLocked(function (self $locked) use ($to, $attributes, $condition) {
-            if (! $locked->canTransitionTo($to) || ($condition !== null && ! $condition($locked))) {
-                return null;
-            }
-
-            $from = $locked->getState();
-            $locked->fill($attributes)->save();
-            $locked->setState($to);
-
-            return $from;
-        });
-
-        $this->refresh();
-
-        if ($from === null) {
-            return false;
-        }
-
-        Log::info('OMOP vocabulary version status changed', [
-            'version_id' => $this->id,
-            'from' => $from,
-            'to' => $to,
-            'phase' => $this->phase?->value,
-        ]);
-
-        return true;
-    }
-
-    public function whileLocked(Closure $callback): mixed
-    {
-        return DB::transaction(fn () => $callback(static::lockForUpdate()->findOrFail($this->id)));
     }
 
     public function creator(): BelongsTo

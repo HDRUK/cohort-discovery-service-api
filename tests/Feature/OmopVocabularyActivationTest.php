@@ -253,8 +253,8 @@ class OmopVocabularyActivationTest extends TestCase
         $this->activate($candidate->id, null);
 
         $this->assertSame(self::RENAMED, $this->liveConceptName(self::SEEDED_CONCEPT_ID));
-        $this->assertSame(1, OmopVocabularyVersion::inStatus(OmopVocabularyVersion::STATUS_ACTIVE)->count());
-        $this->assertSame(1, OmopVocabularyVersion::inStatus(OmopVocabularyVersion::STATUS_ARCHIVED)->count());
+        $this->assertSame(1, OmopVocabularyVersion::whereRelation('modelState.state', 'states.slug', OmopVocabularyVersion::STATUS_ACTIVE)->count());
+        $this->assertSame(1, OmopVocabularyVersion::whereRelation('modelState.state', 'states.slug', OmopVocabularyVersion::STATUS_ARCHIVED)->count());
     }
 
     public function test_baseline_registration_records_the_live_release_once(): void

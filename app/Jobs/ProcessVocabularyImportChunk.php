@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Enums\OmopVocabulary\ChunkStatus;
-use App\Enums\OmopVocabulary\ImportPhase;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Vocabulary\ChunkLoader;
@@ -24,9 +23,9 @@ class ProcessVocabularyImportChunk implements ShouldQueue
 
     public int $backoff = 30;
 
-    public function __construct(public int $chunkId, ?ImportPhase $phase = null)
+    public function __construct(public int $chunkId, ?string $stage = null)
     {
-        if ($phase === ImportPhase::INDEX) {
+        if ($stage === OmopVocabularyVersion::STATUS_INDEXING) {
             $this->timeout = (int) config('omop.imports.index_timeout_seconds');
         }
 
@@ -43,7 +42,7 @@ class ProcessVocabularyImportChunk implements ShouldQueue
     {
         $chunk = OmopVocabularyImportChunk::find($this->chunkId);
         $version = $chunk === null ? null : OmopVocabularyVersion::find($chunk->version_id);
-        if ($chunk === null || $version === null || $version->getState() !== OmopVocabularyVersion::STATUS_IMPORTING) {
+        if ($chunk === null || $version === null || ! $version->isInState($chunk->phase)) {
             return;
         }
 
@@ -57,7 +56,7 @@ class ProcessVocabularyImportChunk implements ShouldQueue
             ]);
 
         if ($started === 1) {
-            $chunk->phase === ImportPhase::INDEX
+            $chunk->phase === OmopVocabularyVersion::STATUS_INDEXING
                 ? $loader->rebuildIndexes($chunk, $version)
                 : $loader->load($chunk, $version);
         }

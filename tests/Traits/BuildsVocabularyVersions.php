@@ -48,11 +48,12 @@ trait BuildsVocabularyVersions
 
     protected function createReadyVersion(?callable $mutate = null): OmopVocabularyVersion
     {
-        $version = OmopVocabularyVersion::createInStatus(OmopVocabularyVersion::STATUS_READY, [
+        $version = OmopVocabularyVersion::create([
             'label' => 'Candidate',
             'source' => VersionSource::CLI,
             'cdm_version' => config('omop.cdm_version'),
         ]);
+        $version->setState(OmopVocabularyVersion::STATUS_READY);
 
         $database = $this->vocabularyDatabases()->databaseNameFor($version);
         $this->createSimpleVocabulary($database);

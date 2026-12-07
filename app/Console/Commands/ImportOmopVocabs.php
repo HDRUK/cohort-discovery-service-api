@@ -193,7 +193,7 @@ class ImportOmopVocabs extends Command
             return self::SUCCESS;
         }
 
-        if (in_array($version->getState(), [OmopVocabularyVersion::STATUS_QUEUED, OmopVocabularyVersion::STATUS_IMPORTING], true)) {
+        if (in_array($version->getState(), [OmopVocabularyVersion::STATUS_QUEUED, ...OmopVocabularyVersion::IMPORT_STAGES], true)) {
             $this->info("Version {$version->id} is {$version->getState()} on the vocabulary queue.");
             $this->line("   Follow it with: php artisan app:omop-vocabulary-list {$version->id} --watch");
 

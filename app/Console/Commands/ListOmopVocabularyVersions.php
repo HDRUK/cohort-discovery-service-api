@@ -3,7 +3,6 @@
 namespace App\Console\Commands;
 
 use App\Enums\OmopVocabulary\ChunkStatus;
-use App\Enums\OmopVocabulary\ImportPhase;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Vocabulary\SchemaInspector;
@@ -16,7 +15,7 @@ class ListOmopVocabularyVersions extends Command
     private const IN_PROGRESS_STATUSES = [
         OmopVocabularyVersion::STATUS_UPLOADING,
         OmopVocabularyVersion::STATUS_QUEUED,
-        OmopVocabularyVersion::STATUS_IMPORTING,
+        ...OmopVocabularyVersion::IMPORT_STAGES,
         OmopVocabularyVersion::STATUS_ACTIVATING,
     ];
 
@@ -104,19 +103,18 @@ class ListOmopVocabularyVersions extends Command
     private function renderDetail(OmopVocabularyVersion $version): void
     {
         $this->info(sprintf(
-            'Version %d (%s) | %s | phase %s | release %s | %s old',
+            'Version %d (%s) | %s | release %s | %s old',
             $version->id,
             $version->label,
             $version->getState(),
-            $version->phase->value ?? '-',
             $version->athena_release ?? '-',
             $version->created_at->diffForHumans(now(), CarbonInterface::DIFF_ABSOLUTE)
         ));
         $this->line('Database: '.($version->database_name ?? '-'));
 
         $chunks = $version->chunks()->orderBy('id')->get();
-        $this->renderFiles($chunks->where('phase', ImportPhase::LOAD));
-        $this->renderIndexes($chunks->where('phase', ImportPhase::INDEX));
+        $this->renderFiles($chunks->where('phase', OmopVocabularyVersion::STATUS_LOADING));
+        $this->renderIndexes($chunks->where('phase', OmopVocabularyVersion::STATUS_INDEXING));
         $this->renderRowCounts($version);
         $this->renderWarnings($version, $chunks);
 
