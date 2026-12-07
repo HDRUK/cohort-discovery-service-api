@@ -2,12 +2,19 @@
 
 namespace App\Models;
 
-use App\Enums\OmopVocabulary\ChunkStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class OmopVocabularyImportChunk extends Model
 {
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_RUNNING = 'running';
+
+    public const STATUS_DONE = 'done';
+
+    public const STATUS_FAILED = 'failed';
+
     protected $fillable = [
         'version_id',
         'phase',
@@ -26,7 +33,6 @@ class OmopVocabularyImportChunk extends Model
     ];
 
     protected $casts = [
-        'status' => ChunkStatus::class,
         'malformed_samples' => 'array',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',

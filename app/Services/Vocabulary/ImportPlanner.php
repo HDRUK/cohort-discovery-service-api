@@ -2,9 +2,6 @@
 
 namespace App\Services\Vocabulary;
 
-use App\Enums\OmopVocabulary\ChunkStatus;
-use App\Enums\OmopVocabulary\LoadMethod;
-use App\Enums\OmopVocabulary\VersionSource;
 use App\Exceptions\VocabularyImportException;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
@@ -30,7 +27,7 @@ class ImportPlanner
         string $label,
         ?int $chunkSizeMb,
         array $files,
-        VersionSource $source,
+        string $source,
         string $sourceDisk,
         string $sourcePrefix,
         ?int $createdBy
@@ -96,7 +93,7 @@ class ImportPlanner
             'database' => $database,
             'release' => $release,
             'chunks' => count($chunks),
-            'load_method' => $version->load_method?->value,
+            'load_method' => $version->load_method,
         ]);
     }
 
@@ -179,7 +176,7 @@ class ImportPlanner
                     'file' => $file['name'],
                     'range_start' => $start,
                     'range_end' => min($start + $chunkBytes, $file['size_bytes']),
-                    'status' => ChunkStatus::PENDING->value,
+                    'status' => OmopVocabularyImportChunk::STATUS_PENDING,
                     'created_at' => now(),
                     'updated_at' => now(),
                 ];
@@ -215,19 +212,19 @@ class ImportPlanner
             'file' => null,
             'range_start' => null,
             'range_end' => null,
-            'status' => ChunkStatus::PENDING->value,
+            'status' => OmopVocabularyImportChunk::STATUS_PENDING,
             'created_at' => now(),
             'updated_at' => now(),
         ], array_keys($deferredIndexes));
     }
 
-    private function loadMethod(): LoadMethod
+    private function loadMethod(): string
     {
-        $configured = LoadMethod::tryFrom((string) config('omop.imports.load_method'));
-        if ($configured !== null) {
+        $configured = (string) config('omop.imports.load_method');
+        if (in_array($configured, [OmopVocabularyVersion::LOAD_BULK, OmopVocabularyVersion::LOAD_STREAM], true)) {
             return $configured;
         }
 
-        return $this->databases->localInfileEnabled() ? LoadMethod::BULK : LoadMethod::STREAM;
+        return $this->databases->localInfileEnabled() ? OmopVocabularyVersion::LOAD_BULK : OmopVocabularyVersion::LOAD_STREAM;
     }
 }

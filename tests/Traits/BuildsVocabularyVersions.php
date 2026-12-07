@@ -2,7 +2,6 @@
 
 namespace Tests\Traits;
 
-use App\Enums\OmopVocabulary\VersionSource;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Vocabulary\VersionDatabases;
 use Database\Seeders\StateSeeder;
@@ -50,7 +49,7 @@ trait BuildsVocabularyVersions
     {
         $version = OmopVocabularyVersion::create([
             'label' => 'Candidate',
-            'source' => VersionSource::CLI,
+            'source' => OmopVocabularyVersion::SOURCE_CLI,
             'cdm_version' => config('omop.cdm_version'),
         ]);
         $version->setState(OmopVocabularyVersion::STATUS_READY);

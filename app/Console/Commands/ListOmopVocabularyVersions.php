@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\OmopVocabulary\ChunkStatus;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Vocabulary\SchemaInspector;
@@ -89,7 +88,7 @@ class ListOmopVocabularyVersions extends Command
                 $version->id,
                 $version->label,
                 $version->getState(),
-                $version->source->value,
+                $version->source,
                 $version->athena_release ?? '—',
                 $version->cdm_version,
                 $version->database_name ?? '—',
@@ -133,10 +132,10 @@ class ListOmopVocabularyVersions extends Command
             ['File', 'Chunks done', 'Rows', 'Malformed', 'Failed'],
             $loadChunks->groupBy('file')->map(fn (Collection $chunks, string $file) => [
                 $file,
-                $chunks->where('status', ChunkStatus::DONE)->count().'/'.$chunks->count(),
+                $chunks->where('status', OmopVocabularyImportChunk::STATUS_DONE)->count().'/'.$chunks->count(),
                 number_format($chunks->sum('rows_loaded')),
                 number_format($chunks->sum('malformed_rows')),
-                $chunks->where('status', ChunkStatus::FAILED)->count(),
+                $chunks->where('status', OmopVocabularyImportChunk::STATUS_FAILED)->count(),
             ])->values()->all()
         );
     }
@@ -151,7 +150,7 @@ class ListOmopVocabularyVersions extends Command
             ['Index table', 'Status', 'Took'],
             $indexChunks->map(fn (OmopVocabularyImportChunk $chunk) => [
                 $chunk->table_name,
-                $chunk->status->value,
+                $chunk->status,
                 $chunk->started_at === null
                     ? '-'
                     : $chunk->started_at->diffForHumans($chunk->finished_at ?? now(), CarbonInterface::DIFF_ABSOLUTE),

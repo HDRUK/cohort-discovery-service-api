@@ -2,7 +2,6 @@
 
 namespace App\Services\Vocabulary;
 
-use App\Enums\OmopVocabulary\VersionSource;
 use App\Exceptions\VocabularyActivationException;
 use App\Exceptions\VocabularyRefreshException;
 use App\Jobs\PopulateLocalConceptAncestors;
@@ -74,7 +73,7 @@ class VersionActivator
 
         $baseline = OmopVocabularyVersion::create([
             'label' => 'Baseline',
-            'source' => VersionSource::BASELINE,
+            'source' => OmopVocabularyVersion::SOURCE_BASELINE,
             'cdm_version' => config('omop.cdm_version'),
             'database_name' => $live,
             'athena_release' => $this->schema->releaseOf($live),
@@ -220,7 +219,7 @@ class VersionActivator
             throw new VocabularyActivationException("Version {$target->id} has no database to activate.");
         }
 
-        if ($target->source === VersionSource::BASELINE) {
+        if ($target->source === OmopVocabularyVersion::SOURCE_BASELINE) {
             return;
         }
 

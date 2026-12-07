@@ -2,8 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\OmopVocabulary\LoadMethod;
-use App\Enums\OmopVocabulary\VersionSource;
 use Hdruk\LaravelModelStates\Contracts\HasStateTransitions;
 use Hdruk\LaravelModelStates\Models\ModelState;
 use Hdruk\LaravelModelStates\Traits\HasState;
@@ -37,6 +35,14 @@ class OmopVocabularyVersion extends Model implements HasStateTransitions
     public const STATUS_ARCHIVED = 'archived';
 
     public const STATUS_FAILED = 'failed';
+
+    public const SOURCE_BASELINE = 'baseline';
+
+    public const SOURCE_CLI = 'cli';
+
+    public const LOAD_BULK = 'bulk';
+
+    public const LOAD_STREAM = 'stream';
 
     public const IMPORT_STAGES = [
         self::STATUS_PLANNING,
@@ -84,8 +90,6 @@ class OmopVocabularyVersion extends Model implements HasStateTransitions
     ];
 
     protected $casts = [
-        'source' => VersionSource::class,
-        'load_method' => LoadMethod::class,
         'files' => 'array',
         'options' => 'array',
         'row_counts' => 'array',

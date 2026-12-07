@@ -2,7 +2,6 @@
 
 namespace App\Jobs;
 
-use App\Enums\OmopVocabulary\ChunkStatus;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Vocabulary\ChunkLoader;
@@ -47,9 +46,9 @@ class ProcessVocabularyImportChunk implements ShouldQueue
         }
 
         $started = OmopVocabularyImportChunk::whereKey($chunk->id)
-            ->where('status', '!=', ChunkStatus::DONE)
+            ->where('status', '!=', OmopVocabularyImportChunk::STATUS_DONE)
             ->update([
-                'status' => ChunkStatus::RUNNING,
+                'status' => OmopVocabularyImportChunk::STATUS_RUNNING,
                 'attempts' => DB::raw('attempts + 1'),
                 'started_at' => now(),
                 'error' => null,

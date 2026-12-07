@@ -2,7 +2,6 @@
 
 namespace App\Services\Vocabulary;
 
-use App\Enums\OmopVocabulary\ChunkStatus;
 use App\Jobs\FinaliseVocabularyVersion;
 use App\Jobs\ProcessVocabularyImportChunk;
 use App\Jobs\RunVocabularyImport;
@@ -52,12 +51,12 @@ class ImportCoordinator
     public function chunkFailed(int $chunkId, string $message): void
     {
         $chunk = OmopVocabularyImportChunk::find($chunkId);
-        if ($chunk === null || $chunk->status === ChunkStatus::DONE) {
+        if ($chunk === null || $chunk->status === OmopVocabularyImportChunk::STATUS_DONE) {
             return;
         }
 
         $chunk->update([
-            'status' => ChunkStatus::FAILED,
+            'status' => OmopVocabularyImportChunk::STATUS_FAILED,
             'error' => $message,
             'finished_at' => now(),
         ]);
@@ -85,8 +84,8 @@ class ImportCoordinator
     public function retry(OmopVocabularyVersion $version): void
     {
         $version->chunks()
-            ->where('status', '!=', ChunkStatus::DONE)
-            ->update(['status' => ChunkStatus::PENDING, 'error' => null]);
+            ->where('status', '!=', OmopVocabularyImportChunk::STATUS_DONE)
+            ->update(['status' => OmopVocabularyImportChunk::STATUS_PENDING, 'error' => null]);
 
         $this->queue($version);
     }
@@ -115,7 +114,7 @@ class ImportCoordinator
         }
 
         foreach ([OmopVocabularyVersion::STATUS_LOADING, OmopVocabularyVersion::STATUS_INDEXING] as $stage) {
-            if ($version->chunks()->where('phase', $stage)->where('status', '!=', ChunkStatus::DONE)->exists()) {
+            if ($version->chunks()->where('phase', $stage)->where('status', '!=', OmopVocabularyImportChunk::STATUS_DONE)->exists()) {
                 return $stage;
             }
         }
@@ -139,7 +138,7 @@ class ImportCoordinator
 
         $pending = $version->chunks()
             ->where('phase', $stage)
-            ->where('status', ChunkStatus::PENDING)
+            ->where('status', OmopVocabularyImportChunk::STATUS_PENDING)
             ->orderBy('id')
             ->pluck('id');
 
@@ -158,7 +157,7 @@ class ImportCoordinator
     {
         $unfinished = OmopVocabularyImportChunk::where('version_id', $versionId)
             ->where('phase', $stage)
-            ->where('status', '!=', ChunkStatus::DONE)
+            ->where('status', '!=', OmopVocabularyImportChunk::STATUS_DONE)
             ->exists();
 
         $version = OmopVocabularyVersion::findOrFail($versionId);

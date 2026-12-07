@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\OmopVocabulary\VersionSource;
 use App\Exceptions\VocabularyImportException;
 use App\Models\OmopVocabularyVersion;
 use App\Models\User;
@@ -96,7 +95,7 @@ class ImportOmopVocabs extends Command
                 (string) ($this->option('label') ?? 'CLI import '.now()->format('Y-m-d H:i')),
                 $chunkSizeMb,
                 $files,
-                VersionSource::CLI,
+                OmopVocabularyVersion::SOURCE_CLI,
                 $disk ?? $athenaFiles->diskName(),
                 $disk === null ? $athenaFiles->newPrefix() : $path,
                 $userId

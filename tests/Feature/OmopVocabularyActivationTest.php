@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Enums\OmopVocabulary\VersionSource;
 use App\Exceptions\VocabularyActivationException;
 use App\Models\Collection;
 use App\Models\OmopVocabularyVersion;
@@ -67,7 +66,7 @@ class OmopVocabularyActivationTest extends TestCase
         $this->assertSame($admin->id, $candidate->activated_by);
         $this->assertNotNull($candidate->activated_at);
 
-        $baseline = OmopVocabularyVersion::where('source', VersionSource::BASELINE)->sole();
+        $baseline = OmopVocabularyVersion::where('source', OmopVocabularyVersion::SOURCE_BASELINE)->sole();
         $this->assertSame(OmopVocabularyVersion::STATUS_ARCHIVED, $baseline->getState());
         $this->assertSame('omop_test_cdm54_v'.$baseline->id, $baseline->database_name);
         $this->assertNotNull($baseline->deactivated_at);
@@ -98,7 +97,7 @@ class OmopVocabularyActivationTest extends TestCase
                 DB::table('latest_distributions_materialised')->where('concept_id', self::SEEDED_CONCEPT_ID)->value('concept_name')
             );
 
-            $baseline = OmopVocabularyVersion::where('source', VersionSource::BASELINE)->sole();
+            $baseline = OmopVocabularyVersion::where('source', OmopVocabularyVersion::SOURCE_BASELINE)->sole();
             $this->activate($baseline->id, null);
 
             $this->assertSame($this->originalName, $this->liveConceptName(self::SEEDED_CONCEPT_ID));
@@ -165,7 +164,7 @@ class OmopVocabularyActivationTest extends TestCase
     {
         $candidate = $this->createRenamingCandidate();
         $this->activate($candidate->id, null);
-        $baseline = OmopVocabularyVersion::where('source', VersionSource::BASELINE)->sole();
+        $baseline = OmopVocabularyVersion::where('source', OmopVocabularyVersion::SOURCE_BASELINE)->sole();
 
         $this->activate($baseline->id, null);
 
@@ -291,7 +290,7 @@ class OmopVocabularyActivationTest extends TestCase
         $this->assertSame(OmopVocabularyVersion::STATUS_ACTIVE, $candidate->refresh()->getState());
         $this->assertSame(
             OmopVocabularyVersion::STATUS_ARCHIVED,
-            OmopVocabularyVersion::where('source', VersionSource::BASELINE)->sole()->getState()
+            OmopVocabularyVersion::where('source', OmopVocabularyVersion::SOURCE_BASELINE)->sole()->getState()
         );
     }
 

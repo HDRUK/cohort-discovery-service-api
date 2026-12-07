@@ -2,8 +2,6 @@
 
 namespace App\Services\Vocabulary;
 
-use App\Enums\OmopVocabulary\ChunkStatus;
-use App\Enums\OmopVocabulary\LoadMethod;
 use App\Exceptions\VocabularyImportException;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
@@ -49,7 +47,7 @@ class ChunkLoader
                 $target = "{$database}.{$table}";
                 $nullable = $this->schema->nullableColumnsOf($database, $table);
 
-                $rows = $version->load_method === LoadMethod::BULK
+                $rows = $version->load_method === OmopVocabularyVersion::LOAD_BULK
                     ? $this->bulkLoad($connection, $target, $staged['path'], $columns, $nullable)
                     : $this->streamLoad($connection, $target, $staged['path'], $columns, $nullable);
 
@@ -125,7 +123,7 @@ class ChunkLoader
     {
         $status = $connection->table(self::CHUNKS_TABLE)->where('id', $chunk->id)->lockForUpdate()->value('status');
 
-        return $status !== null && $status !== ChunkStatus::DONE->value;
+        return $status !== null && $status !== OmopVocabularyImportChunk::STATUS_DONE;
     }
 
     private function complete(
@@ -136,7 +134,7 @@ class ChunkLoader
         array $malformedSamples = []
     ): void {
         $connection->table(self::CHUNKS_TABLE)->where('id', $chunk->id)->update([
-            'status' => ChunkStatus::DONE->value,
+            'status' => OmopVocabularyImportChunk::STATUS_DONE,
             'rows_loaded' => $rowsLoaded,
             'malformed_rows' => $malformedRows,
             'malformed_samples' => json_encode($malformedSamples),
