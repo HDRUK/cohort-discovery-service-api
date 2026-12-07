@@ -6,15 +6,13 @@ use App\Enums\OmopVocabularyVersionSource;
 use App\Enums\OmopVocabularyVersionStatus;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Vocabulary\VocabularyDatabases;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
 trait BuildsVocabularyVersions
 {
-    protected function useTestVersionDatabasePrefix(): void
-    {
-        config(['omop.versions.database_prefix' => 'omop_test_']);
-    }
+    private static string $disposableLiveDatabase = 'omop_test_live';
+
+    private string $seededLiveDatabase;
 
     protected function vocabularyDatabases(): VocabularyDatabases
     {
@@ -66,18 +64,33 @@ trait BuildsVocabularyVersions
         DB::table('omop_vocabulary_versions')->delete();
     }
 
-    protected function restoreLiveVocabulary(): void
+    protected function useDisposableLiveVocabulary(): void
     {
-        Artisan::call('migrate:fresh', [
-            '--database' => 'omop',
-            '--path' => 'database/migrations_omop',
-        ]);
+        $this->seededLiveDatabase = config('database.connections.omop.database');
+        $this->copyVocabularyInto(self::$disposableLiveDatabase, $this->seededLiveDatabase);
+        $this->pointLiveVocabularyAt(self::$disposableLiveDatabase);
+    }
 
-        Artisan::call('db:seed', [
-            '--class' => 'MinimalOmopSeeder',
-            '--database' => 'omop',
-        ]);
+    protected function dropDisposableLiveVocabulary(): void
+    {
+        DB::statement('DROP DATABASE IF EXISTS `'.self::$disposableLiveDatabase.'`');
+        $this->pointLiveVocabularyAt($this->seededLiveDatabase);
+    }
 
-        Artisan::call('app:add-full-text-index-to-omop-concepts');
+    protected function copyVocabularyInto(string $database, string $from, string $charset = 'utf8mb4 COLLATE utf8mb4_unicode_ci'): void
+    {
+        DB::statement("DROP DATABASE IF EXISTS `{$database}`");
+        DB::statement("CREATE DATABASE `{$database}` CHARACTER SET {$charset}");
+
+        foreach ($this->vocabularyDatabases()->managedTablesIn($from) as $table) {
+            DB::statement("CREATE TABLE `{$database}`.`{$table}` LIKE `{$from}`.`{$table}`");
+            DB::statement("INSERT INTO `{$database}`.`{$table}` SELECT * FROM `{$from}`.`{$table}`");
+        }
+    }
+
+    protected function pointLiveVocabularyAt(string $database): void
+    {
+        config(['database.connections.omop.database' => $database]);
+        DB::purge('omop');
     }
 }

@@ -31,8 +31,8 @@ class OmopVocabularyActivationTest extends TestCase
     {
         parent::setUp();
 
-        $this->useTestVersionDatabasePrefix();
         $this->resetVocabularyVersions();
+        $this->useDisposableLiveVocabulary();
 
         DB::statement('SET FOREIGN_KEY_CHECKS=0');
         DB::table('distributions')->truncate();
@@ -49,7 +49,7 @@ class OmopVocabularyActivationTest extends TestCase
     public function tearDown(): void
     {
         $this->resetVocabularyVersions();
-        $this->restoreLiveVocabulary();
+        $this->dropDisposableLiveVocabulary();
 
         parent::tearDown();
     }
@@ -88,7 +88,8 @@ class OmopVocabularyActivationTest extends TestCase
     public function test_activation_and_rollback_work_on_a_hyphenated_live_database_with_a_utf8mb3_default(): void
     {
         $original = config('database.connections.omop.database');
-        $this->useLiveDatabase(self::LEGACY_LIVE_DATABASE, copiedFrom: $original);
+        $this->copyVocabularyInto(self::LEGACY_LIVE_DATABASE, $original, 'utf8mb3 COLLATE utf8mb3_general_ci');
+        $this->pointLiveVocabularyAt(self::LEGACY_LIVE_DATABASE);
 
         try {
             $this->seedDistributionFor(self::CONCEPT_ID);
@@ -114,7 +115,7 @@ class OmopVocabularyActivationTest extends TestCase
             );
         } finally {
             DB::statement('DROP DATABASE IF EXISTS `'.self::LEGACY_LIVE_DATABASE.'`');
-            $this->useLiveDatabase($original);
+            $this->pointLiveVocabularyAt($original);
         }
     }
 
@@ -321,21 +322,6 @@ class OmopVocabularyActivationTest extends TestCase
                 $alsoMutate($database);
             }
         });
-    }
-
-    private function useLiveDatabase(string $database, ?string $copiedFrom = null): void
-    {
-        if ($copiedFrom !== null) {
-            DB::statement("CREATE DATABASE `{$database}` CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci");
-
-            foreach ($this->vocabularyDatabases()->managedTablesIn($copiedFrom) as $table) {
-                DB::statement("CREATE TABLE `{$database}`.`{$table}` LIKE `{$copiedFrom}`.`{$table}`");
-                DB::statement("INSERT INTO `{$database}`.`{$table}` SELECT * FROM `{$copiedFrom}`.`{$table}`");
-            }
-        }
-
-        config(['database.connections.omop.database' => $database]);
-        DB::purge('omop');
     }
 
     private function seedDistributionFor(int $conceptId): void

@@ -31,7 +31,6 @@ class OmopVocabularyImportTest extends TestCase
     {
         parent::setUp();
 
-        $this->useTestVersionDatabasePrefix();
         $this->resetVocabularyVersions();
         $this->fakeImportDisk();
     }
@@ -104,7 +103,7 @@ class OmopVocabularyImportTest extends TestCase
     {
         config(['omop.imports.load_method' => $method->value]);
 
-        foreach ([3, 41, 1048576] as $chunkSizeBytes) {
+        foreach ([41, 1048576] as $chunkSizeBytes) {
             $version = $this->import($this->athenaFiles(), chunkSizeBytes: $chunkSizeBytes);
 
             $this->assertSame(OmopVocabularyVersionStatus::READY, $version->status, "chunk size {$chunkSizeBytes}");

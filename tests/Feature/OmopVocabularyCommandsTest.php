@@ -21,15 +21,15 @@ class OmopVocabularyCommandsTest extends TestCase
     {
         parent::setUp();
 
-        $this->useTestVersionDatabasePrefix();
         $this->resetVocabularyVersions();
+        $this->useDisposableLiveVocabulary();
         $this->fakeImportDisk();
     }
 
     public function tearDown(): void
     {
         $this->resetVocabularyVersions();
-        $this->restoreLiveVocabulary();
+        $this->dropDisposableLiveVocabulary();
 
         parent::tearDown();
     }
