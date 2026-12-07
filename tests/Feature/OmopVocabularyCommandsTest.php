@@ -119,4 +119,17 @@ class OmopVocabularyCommandsTest extends TestCase
 
         $this->assertSame(OmopVocabularyVersion::STATUS_READY, $candidate->refresh()->getState());
     }
+
+    public function test_the_deployment_step_registers_the_live_vocabulary_as_the_baseline_once(): void
+    {
+        $step = database_path('deployment-steps/2026_12_07_000002_register_omop_vocabulary_baseline.php');
+
+        (require $step)->handle();
+        (require $step)->handle();
+
+        $baseline = OmopVocabularyVersion::sole();
+        $this->assertSame(OmopVocabularyVersion::SOURCE_BASELINE, $baseline->source);
+        $this->assertSame(OmopVocabularyVersion::STATUS_ACTIVE, $baseline->getState());
+        $this->assertSame($this->vocabularyDatabases()->liveDatabase(), $baseline->database_name);
+    }
 }

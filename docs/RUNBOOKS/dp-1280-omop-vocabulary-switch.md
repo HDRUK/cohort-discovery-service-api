@@ -19,7 +19,12 @@ How the feature works is in [`docs/ARCHITECTURE/omop-vocabulary-versioning.md`](
   - The VM can log in to MySQL. The API's user `hdr-sql-<env>` only accepts connections from the Cloud Run connector range `10.160.20.0/28`, so the VM may need its own user with the grants in step 4. Step 3's `db:show` proves the login works.
   - The VM's service account has `roles/storage.objectViewer` on the bucket `hdr-cohort-metadata-<env>`, and the VM's access scopes allow storage reads. This is only needed for option B in step 5. Whoever uploads the files needs `objectCreator`.
   - The Cloud SQL `local_infile` flag isn't set in any environment today, so the import loads with batched inserts. That's slower than the timings below, so allow more of the day.
-- [ ] The API release containing DP-1280 is already deployed to this environment. Its deploy creates the two empty tables `omop_vocabulary_versions` and `omop_vocabulary_import_chunks` in the app database, and its deployment step seeds the version statuses (`uploading` … `archived`) into the `states` table. It doesn't touch the vocabulary database.
+- [ ] The API release containing DP-1280 is already deployed to this environment. Its deploy:
+  - creates the two tables `omop_vocabulary_versions` and `omop_vocabulary_import_chunks` in the app database
+  - seeds the version statuses (`uploading` … `archived`) into the `states` table
+  - registers the vocabulary that's live today as **version 1, "Baseline"**. That's what step 10 rolls back to. Registering it only reads the vocabulary database; nothing in it is changed.
+
+  The deploy log shows `Registered the live vocabulary as version 1 (Baseline, release …)`. If it couldn't register it, for example because of a missing grant, the log shows a warning instead, and the first import (step 6) registers it.
 
 ## 1. Start the VM and open `tmux`
 
@@ -75,6 +80,14 @@ php artisan db:show --database=omop
 ```
 
 **Expect:** the same `Host` and `Port` in both. The second shows `Database  omop-full-vocabulary`. → If not: **T3**.
+
+Then check the baseline the deploy registered:
+
+```bash
+php artisan app:omop-vocabulary-list
+```
+
+**Expect:** version 1 `Baseline` `active`, with `omop-full-vocabulary` as its database. If it says no versions are registered yet, the deploy couldn't register it (its log has the reason). That's fine: the import in step 6 registers it.
 
 ## 4. Check database rights, load method and disk space
 
@@ -180,7 +193,7 @@ Created vocabulary version 2 (Athena <release>).
    …
 ```
 
-- **The first import registers the vocabulary that's already live as version 1, "Baseline".** That is what step 10 rolls back to.
+- **Version 1 is the baseline the deploy registered.** If the deploy couldn't register it, this first import does, and prints the same line. That's what step 10 rolls back to.
 - The new version is **N** (2 the first time).
 - **It never touches the live vocabulary.**
 

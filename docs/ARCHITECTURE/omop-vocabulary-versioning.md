@@ -53,7 +53,10 @@ All in `app/Services/Vocabulary`.
   - The schema check compares columns and primary keys, not secondary indexes. The runbook compares indexes with the live database by hand before activation.
   - The version connection ignores any `url` on the `omop` connection, because a URL's database would override the version's.
 - **Baseline.**
-  - The first import, or the first activation, registers the vocabulary that's already loaded as a version (`source=baseline`), so it can always be rolled back to.
+  - The deployment step `2026_12_07_000002_register_omop_vocabulary_baseline` registers the vocabulary that's already loaded as a version (`source=baseline`), so it can always be rolled back to.
+    - It runs `ensureBaseline()` under the vocabulary lock, so it does nothing if a version is already active, or if Cloud Run instances start at the same time.
+    - If it fails, for example because a grant is missing, it logs a warning and doesn't stop later deployment steps.
+    - The import and activation also call `ensureBaseline()`, so the baseline still gets registered if the deploy couldn't do it.
   - It records estimated row counts from `information_schema.TABLES`, not `COUNT(*)`, so it finishes in seconds on a full vocabulary.
   - Schema differences are stored as a `schema_mismatch` warning.
 - **Activation** (`VersionActivator::activate`):
