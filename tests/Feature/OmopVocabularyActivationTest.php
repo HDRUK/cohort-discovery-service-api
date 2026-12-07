@@ -113,6 +113,31 @@ class OmopVocabularyActivationTest extends TestCase
         }
     }
 
+    public function test_version_databases_are_built_as_utf8mb4_even_when_the_live_connection_uses_utf8mb3(): void
+    {
+        config([
+            'database.connections.omop.charset' => 'utf8mb3',
+            'database.connections.omop.collation' => 'utf8mb3_general_ci',
+        ]);
+        $databases = $this->vocabularyDatabases();
+        $database = $databases->newReferenceDatabaseName();
+
+        try {
+            $databases->create($database);
+            $databases->migrate($database);
+
+            $this->assertSame(
+                'utf8mb4_unicode_ci',
+                DB::table('information_schema.TABLES')
+                    ->where('TABLE_SCHEMA', $database)
+                    ->where('TABLE_NAME', 'concept')
+                    ->value('TABLE_COLLATION')
+            );
+        } finally {
+            $databases->drop($database);
+        }
+    }
+
     public function test_activation_gives_up_instead_of_waiting_behind_a_long_read_of_the_live_vocabulary(): void
     {
         $candidate = $this->createRenamingCandidate();

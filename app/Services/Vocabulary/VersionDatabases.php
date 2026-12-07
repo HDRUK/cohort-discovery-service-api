@@ -22,6 +22,10 @@ class VersionDatabases
 
     private const CHUNK_DIRECTORY = 'omop-vocabulary-chunks';
 
+    private const CHARSET = 'utf8mb4';
+
+    private const COLLATION = 'utf8mb4_unicode_ci';
+
     public const LOCK_KEY = 'omop-vocabulary';
 
     private const SWAP_LOCK_WAIT_SECONDS = 10;
@@ -58,7 +62,7 @@ class VersionDatabases
         $this->assertManageable($database);
 
         DB::statement(
-            'CREATE DATABASE IF NOT EXISTS '.$this->quote($database).' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+            'CREATE DATABASE IF NOT EXISTS '.$this->quote($database).' CHARACTER SET '.self::CHARSET.' COLLATE '.self::COLLATION
         );
     }
 
@@ -92,7 +96,7 @@ class VersionDatabases
         config([
             'database.connections.'.self::VERSION_CONNECTION => array_merge(
                 config('database.connections.omop'),
-                ['url' => null, 'database' => $database]
+                ['url' => null, 'database' => $database, 'charset' => self::CHARSET, 'collation' => self::COLLATION]
             ),
         ]);
 
