@@ -263,6 +263,30 @@ class OmopVocabularyImportTest extends TestCase
         }
     }
 
+    public function test_a_version_database_is_built_in_its_own_database_when_a_database_url_is_configured(): void
+    {
+        $omop = config('database.connections.omop');
+        config(['database.connections.omop.url' => sprintf(
+            'mysql://%s:%s@%s:%s/%s',
+            rawurlencode($omop['username']),
+            rawurlencode((string) $omop['password']),
+            $omop['host'],
+            $omop['port'],
+            rawurlencode($omop['database'])
+        )]);
+        $databases = $this->vocabularyDatabases();
+        $reference = $databases->newReferenceDatabaseName();
+        $databases->create($reference);
+
+        try {
+            $databases->migrate($reference);
+
+            $this->assertSame([], $databases->missingTablesIn($reference));
+        } finally {
+            $databases->drop($reference);
+        }
+    }
+
     private function versionValue(OmopVocabularyVersion $version, string $table, string $column, array $where): mixed
     {
         return DB::table("{$version->database_name}.{$table}")->where($where)->value($column);

@@ -101,7 +101,7 @@ class VocabularyDatabases
         config([
             'database.connections.'.self::VERSION_CONNECTION => array_merge(
                 config('database.connections.omop'),
-                ['database' => $database]
+                ['url' => null, 'database' => $database]
             ),
         ]);
 
