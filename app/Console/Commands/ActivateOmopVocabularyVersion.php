@@ -7,6 +7,7 @@ use App\Exceptions\VocabularyRefreshException;
 use App\Models\OmopVocabularyVersion;
 use App\Services\Vocabulary\VersionActivator;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 
 class ActivateOmopVocabularyVersion extends Command
 {
@@ -61,6 +62,10 @@ class ActivateOmopVocabularyVersion extends Command
             return self::FAILURE;
         } catch (VocabularyRefreshException $e) {
             $this->reportFailedRefresh($version, $e);
+
+            return self::FAILURE;
+        } catch (LockTimeoutException) {
+            $this->error('Another vocabulary import or activation is running (lock omop-vocabulary). Nothing was swapped; try again when it has finished.');
 
             return self::FAILURE;
         }

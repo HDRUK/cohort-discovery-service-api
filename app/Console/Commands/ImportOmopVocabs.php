@@ -12,6 +12,7 @@ use App\Services\Vocabulary\VersionDatabases;
 use App\Services\Vocabulary\ImportCoordinator;
 use App\Services\Vocabulary\ImportPlanner;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
@@ -26,6 +27,8 @@ class ImportOmopVocabs extends Command
         {--user= : ID of the admin starting the import}';
 
     private const HEADER_BYTES = 65536;
+
+    private const LOCKED_MESSAGE = 'Another vocabulary import or activation is running (lock omop-vocabulary). Try again when it has finished.';
 
     protected $description = 'Import an Athena OMOP vocabulary release into a new vocabulary version. The live vocabulary is never changed; activate the version afterwards.';
 
@@ -77,7 +80,13 @@ class ImportOmopVocabs extends Command
             return self::FAILURE;
         }
 
-        $baseline = $databases->exclusively(fn () => $activator->ensureBaseline());
+        try {
+            $baseline = $databases->exclusively(fn () => $activator->ensureBaseline());
+        } catch (LockTimeoutException) {
+            $this->error(self::LOCKED_MESSAGE);
+
+            return self::FAILURE;
+        }
         if ($baseline !== null) {
             $this->line("Live vocabulary is version {$baseline->id} ({$baseline->label}, release ".($baseline->athena_release ?? 'unknown').').');
         }

@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\OmopVocabularyVersion;
 use App\Services\Vocabulary\VersionActivator;
+use App\Services\Vocabulary\VersionDatabases;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 use Tests\Traits\BuildsVocabularyVersions;
@@ -98,5 +100,23 @@ class OmopVocabularyCommandsTest extends TestCase
 
         $this->assertSame(OmopVocabularyVersion::STATUS_READY, $candidate->refresh()->getState());
         $this->assertSame(self::SEEDED_CONCEPT_NAME, $this->liveConceptName(self::SEEDED_CONCEPT_ID));
+    }
+
+    public function test_activate_command_says_another_operation_is_running_when_the_lock_is_held(): void
+    {
+        $candidate = $this->createReadyVersion();
+        config(['omop.versions.lock_wait_seconds' => 1]);
+        $lock = Cache::lock(VersionDatabases::LOCK_KEY, 60);
+        $lock->get();
+
+        try {
+            $this->artisan('app:omop-vocabulary-activate', ['version' => $candidate->id])
+                ->expectsOutputToContain('Another vocabulary import or activation is running')
+                ->assertExitCode(1);
+        } finally {
+            $lock->release();
+        }
+
+        $this->assertSame(OmopVocabularyVersion::STATUS_READY, $candidate->refresh()->getState());
     }
 }
