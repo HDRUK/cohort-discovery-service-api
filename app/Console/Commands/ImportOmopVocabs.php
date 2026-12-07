@@ -36,8 +36,8 @@ class ImportOmopVocabs extends Command
         ImportPlanner $planner,
         ImportCoordinator $coordinator
     ): int {
-        $path = rtrim((string) $this->argument('path'), '/');
         $disk = $this->option('disk');
+        $path = $disk === null ? rtrim((string) $this->argument('path'), '/') : trim((string) $this->argument('path'), '/');
 
         if ($disk !== null && config("filesystems.disks.{$disk}") === null) {
             $this->error("Storage disk [{$disk}] isn't configured.");
