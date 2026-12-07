@@ -117,8 +117,17 @@ class ImportPlanner
 
         foreach ($files as $file) {
             $path = $version->source_prefix.'/'.$file['name'];
-            if ($athenaFiles->size($path) === null) {
+            $storedSize = $athenaFiles->size($path);
+            if ($storedSize === null) {
                 throw new VocabularyImportException("{$file['name']} is missing from storage.", 'missing_files');
+            }
+
+            if ($storedSize !== $file['size_bytes']) {
+                throw new VocabularyImportException(
+                    "{$file['name']} in storage is {$storedSize} bytes but the source was {$file['size_bytes']} bytes. "
+                    .'The copy was probably cut short; import the files again.',
+                    'incomplete_files'
+                );
             }
 
             $header = strtok($athenaFiles->read($path, 0, min(self::HEADER_BYTES, $file['size_bytes'])), "\n");

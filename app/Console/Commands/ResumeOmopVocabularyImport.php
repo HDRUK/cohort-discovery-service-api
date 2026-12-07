@@ -23,13 +23,14 @@ class ResumeOmopVocabularyImport extends Command
             return self::FAILURE;
         }
 
-        if (! in_array($version->getState(), [OmopVocabularyVersion::STATUS_IMPORTING, OmopVocabularyVersion::STATUS_FAILED], true)) {
-            $this->error("Version {$version->id} is {$version->getState()}; only an importing or failed import can be resumed.");
+        $interruptible = [OmopVocabularyVersion::STATUS_UPLOADING, OmopVocabularyVersion::STATUS_IMPORTING];
+        if (! in_array($version->getState(), [...$interruptible, OmopVocabularyVersion::STATUS_FAILED], true)) {
+            $this->error("Version {$version->id} is {$version->getState()}; only an uploading, importing or failed import can be resumed.");
 
             return self::FAILURE;
         }
 
-        if ($version->getState() === OmopVocabularyVersion::STATUS_IMPORTING) {
+        if (in_array($version->getState(), $interruptible, true)) {
             if (! $this->confirm('Only resume once the original import process has stopped. Has it?')) {
                 return self::FAILURE;
             }
@@ -37,7 +38,7 @@ class ResumeOmopVocabularyImport extends Command
             $version->moveTo(OmopVocabularyVersion::STATUS_FAILED, ['error' => 'Import process stopped']);
         }
 
-        $this->info("Resuming version {$version->id} from the {$version->phase?->value} phase.");
+        $this->info("Resuming version {$version->id} from the ".($version->phase->value ?? 'plan').' phase.');
 
         try {
             $coordinator->retry($version->refresh());

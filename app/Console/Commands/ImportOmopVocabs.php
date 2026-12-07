@@ -46,6 +46,13 @@ class ImportOmopVocabs extends Command
             return self::FAILURE;
         }
 
+        $chunkSizeMb = $this->option('chunk-size-mb') === null ? null : (int) $this->option('chunk-size-mb');
+        if ($chunkSizeMb !== null && $chunkSizeMb < 1) {
+            $this->error('--chunk-size-mb must be at least 1.');
+
+            return self::FAILURE;
+        }
+
         $files = collect(File::files($path))
             ->map(fn ($file) => ['name' => $file->getFilename(), 'size_bytes' => $file->getSize()])
             ->sortBy('name')
@@ -65,7 +72,7 @@ class ImportOmopVocabs extends Command
         try {
             $version = $planner->create(
                 (string) ($this->option('label') ?? 'CLI import '.now()->format('Y-m-d H:i')),
-                $this->option('chunk-size-mb') === null ? null : (int) $this->option('chunk-size-mb'),
+                $chunkSizeMb,
                 $files,
                 VersionSource::CLI,
                 $athenaFiles->diskName(),
@@ -129,6 +136,13 @@ class ImportOmopVocabs extends Command
             $this->info("Version {$version->id} is ready.");
             $this->line("   Check it with: php artisan app:omop-vocabulary-list {$version->id}");
             $this->line("   Then make it live with: php artisan app:omop-vocabulary-activate {$version->id}");
+
+            return self::SUCCESS;
+        }
+
+        if (in_array($version->getState(), [OmopVocabularyVersion::STATUS_QUEUED, OmopVocabularyVersion::STATUS_IMPORTING], true)) {
+            $this->info("Version {$version->id} is {$version->getState()} on the vocabulary queue.");
+            $this->line("   Follow it with: php artisan app:omop-vocabulary-list {$version->id} --watch");
 
             return self::SUCCESS;
         }
