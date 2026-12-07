@@ -31,10 +31,15 @@ class ActivateOmopVocabularyVersion extends Command
             return self::FAILURE;
         }
 
-        if (! $version->status->canBeActivated()) {
+        $interrupted = $version->status === OmopVocabularyVersionStatus::ACTIVATING;
+        if (! $interrupted && ! $version->status->canBeActivated()) {
             $this->error("Version {$version->id} is {$version->status->value} and can't be activated.");
 
             return self::FAILURE;
+        }
+
+        if ($interrupted) {
+            $this->warn("Version {$version->id} was left activating by an interrupted run. Finishing or undoing that swap first.");
         }
 
         try {

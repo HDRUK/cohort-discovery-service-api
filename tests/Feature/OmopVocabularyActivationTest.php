@@ -241,6 +241,53 @@ class OmopVocabularyActivationTest extends TestCase
         $this->assertIsInt($baseline->row_counts['concept']);
     }
 
+    public function test_an_activation_interrupted_before_the_swap_is_undone_and_the_version_can_be_activated_again(): void
+    {
+        $candidate = $this->createRenamingCandidate();
+        app(VocabularyActivator::class)->ensureBaseline();
+        $candidate->update([
+            'status' => OmopVocabularyVersionStatus::ACTIVATING,
+            'previous_status' => OmopVocabularyVersionStatus::READY,
+        ]);
+
+        $this->artisan('app:omop-vocabulary-activate', ['version' => $candidate->id])->assertExitCode(0);
+
+        $this->assertSame(self::RENAMED, $this->liveConceptName(self::CONCEPT_ID));
+        $this->assertSame(OmopVocabularyVersionStatus::ACTIVE, $candidate->refresh()->status);
+        $this->assertSame(
+            OmopVocabularyVersionStatus::ARCHIVED,
+            OmopVocabularyVersion::where('source', OmopVocabularyVersionSource::BASELINE)->sole()->status
+        );
+    }
+
+    public function test_an_activation_interrupted_after_the_swap_is_finished_when_activation_runs_again(): void
+    {
+        $this->seedDistributionFor(self::CONCEPT_ID);
+        $candidate = $this->createRenamingCandidate();
+        $baseline = app(VocabularyActivator::class)->ensureBaseline();
+        $databases = $this->vocabularyDatabases();
+        $archive = $databases->databaseNameFor($baseline);
+        $databases->create($archive);
+        $databases->swap($archive, $candidate->database_name);
+        $candidate->update([
+            'status' => OmopVocabularyVersionStatus::ACTIVATING,
+            'previous_status' => OmopVocabularyVersionStatus::READY,
+        ]);
+
+        $this->artisan('app:omop-vocabulary-activate', ['version' => $candidate->id])->assertExitCode(0);
+
+        $candidate->refresh();
+        $this->assertSame(OmopVocabularyVersionStatus::ACTIVE, $candidate->status);
+        $this->assertSame($databases->liveDatabase(), $candidate->database_name);
+        $baseline->refresh();
+        $this->assertSame(OmopVocabularyVersionStatus::ARCHIVED, $baseline->status);
+        $this->assertSame($archive, $baseline->database_name);
+        $this->assertSame(
+            self::RENAMED,
+            DB::table('latest_distributions_materialised')->where('concept_id', self::CONCEPT_ID)->value('concept_name')
+        );
+    }
+
     private function activate(int $versionId, ?int $activatedBy): void
     {
         app(VocabularyActivator::class)->activate($versionId, $activatedBy);

@@ -75,10 +75,11 @@ class VocabularyActivator
 
     private function swapIn(int $versionId, ?int $activatedBy): bool
     {
+        $finishedEarlierSwap = $this->recoverInterruptedActivation();
         $target = OmopVocabularyVersion::findOrFail($versionId);
 
         if ($target->status === OmopVocabularyVersionStatus::ACTIVE) {
-            return false;
+            return $finishedEarlierSwap?->id === $target->id;
         }
 
         if (! $target->status->canBeActivated()) {
@@ -94,7 +95,7 @@ class VocabularyActivator
         $incomingDatabase = $target->database_name;
         $outgoingDatabase = $outgoing !== null ? $this->databases->databaseNameFor($outgoing) : null;
 
-        $target->transitionTo(OmopVocabularyVersionStatus::ACTIVATING);
+        $target->transitionTo(OmopVocabularyVersionStatus::ACTIVATING, ['previous_status' => $previousStatus]);
 
         try {
             if ($outgoingDatabase !== null) {
@@ -103,34 +104,72 @@ class VocabularyActivator
 
             $this->databases->swap($outgoingDatabase, $incomingDatabase);
         } catch (Throwable $e) {
-            $target->refresh()->transitionTo($previousStatus);
+            $target->refresh()->transitionTo($previousStatus, ['previous_status' => null]);
 
             throw $e;
         }
 
         try {
-            DB::transaction(function () use ($target, $outgoing, $outgoingDatabase, $activatedBy) {
-                $outgoing?->transitionTo(OmopVocabularyVersionStatus::ARCHIVED, [
-                    'database_name' => $outgoingDatabase,
-                    'deactivated_at' => now(),
-                ]);
-
-                $target->transitionTo(OmopVocabularyVersionStatus::ACTIVE, [
-                    'database_name' => $this->databases->liveDatabase(),
-                    'activated_by' => $activatedBy,
-                    'activated_at' => now(),
-                    'deactivated_at' => null,
-                    'error' => null,
-                ]);
-            });
+            $this->recordSwap($target, $outgoing, $outgoingDatabase, $activatedBy);
         } catch (Throwable $e) {
             $this->undoSwap($incomingDatabase, $outgoingDatabase, $e);
-            $target->refresh()->transitionTo($previousStatus);
+            $target->refresh()->transitionTo($previousStatus, ['previous_status' => null]);
 
             throw $e;
         }
 
         return true;
+    }
+
+    private function recoverInterruptedActivation(): ?OmopVocabularyVersion
+    {
+        $interrupted = OmopVocabularyVersion::where('status', OmopVocabularyVersionStatus::ACTIVATING)->first();
+        if ($interrupted === null) {
+            return null;
+        }
+
+        $swapNeverHappened = $this->databases->managedTablesIn($interrupted->database_name) !== [];
+        if ($swapNeverHappened) {
+            $interrupted->transitionTo(
+                $interrupted->previous_status ?? OmopVocabularyVersionStatus::READY,
+                ['previous_status' => null]
+            );
+
+            return null;
+        }
+
+        $outgoing = OmopVocabularyVersion::active()->first();
+        $this->recordSwap(
+            $interrupted,
+            $outgoing,
+            $outgoing !== null ? $this->databases->databaseNameFor($outgoing) : null,
+            null
+        );
+
+        return $interrupted->refresh();
+    }
+
+    private function recordSwap(
+        OmopVocabularyVersion $incoming,
+        ?OmopVocabularyVersion $outgoing,
+        ?string $outgoingDatabase,
+        ?int $activatedBy
+    ): void {
+        DB::transaction(function () use ($incoming, $outgoing, $outgoingDatabase, $activatedBy) {
+            $outgoing?->transitionTo(OmopVocabularyVersionStatus::ARCHIVED, [
+                'database_name' => $outgoingDatabase,
+                'deactivated_at' => now(),
+            ]);
+
+            $incoming->transitionTo(OmopVocabularyVersionStatus::ACTIVE, [
+                'database_name' => $this->databases->liveDatabase(),
+                'previous_status' => null,
+                'activated_by' => $activatedBy,
+                'activated_at' => now(),
+                'deactivated_at' => null,
+                'error' => null,
+            ]);
+        });
     }
 
     private function preflight(OmopVocabularyVersion $target, ?OmopVocabularyVersion $outgoing): void
