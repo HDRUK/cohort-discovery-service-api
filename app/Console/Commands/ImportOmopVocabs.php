@@ -13,15 +13,19 @@ use App\Services\Vocabulary\ImportCoordinator;
 use App\Services\Vocabulary\ImportPlanner;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class ImportOmopVocabs extends Command
 {
     protected $signature = 'app:import-omop-vocabs
-        {path : Folder holding the unpacked Athena vocabulary files}
+        {path : Folder holding the unpacked Athena vocabulary files (a folder on --disk when given)}
+        {--disk= : Read the files from this storage disk, e.g. gcs, instead of the local filesystem}
         {--label= : Name to identify this version by}
         {--chunk-size-mb= : Size of each loading chunk in MB}
         {--user= : ID of the admin starting the import}';
+
+    private const HEADER_BYTES = 65536;
 
     protected $description = 'Import an Athena OMOP vocabulary release into a new vocabulary version. The live vocabulary is never changed; activate the version afterwards.';
 
@@ -33,7 +37,15 @@ class ImportOmopVocabs extends Command
         ImportCoordinator $coordinator
     ): int {
         $path = rtrim((string) $this->argument('path'), '/');
-        if (! is_dir($path)) {
+        $disk = $this->option('disk');
+
+        if ($disk !== null && config("filesystems.disks.{$disk}") === null) {
+            $this->error("Storage disk [{$disk}] isn't configured.");
+
+            return self::FAILURE;
+        }
+
+        if ($disk === null && ! is_dir($path)) {
             $this->error("Folder not found: {$path}");
 
             return self::FAILURE;
@@ -53,14 +65,15 @@ class ImportOmopVocabs extends Command
             return self::FAILURE;
         }
 
-        $files = collect(File::files($path))
-            ->map(fn ($file) => ['name' => $file->getFilename(), 'size_bytes' => $file->getSize()])
-            ->sortBy('name')
-            ->values()
-            ->all();
+        $files = $disk === null ? $this->localFiles($path) : $this->diskFiles($disk, $path);
+        if ($files === []) {
+            $this->error("No files found in {$path}.");
+
+            return self::FAILURE;
+        }
 
         $described = $athenaFiles->describe($files);
-        if (! $this->headersAreValid($athenaFiles, $path, $described)) {
+        if (! $this->headersAreValid($athenaFiles, $disk, $path, $described)) {
             return self::FAILURE;
         }
 
@@ -75,8 +88,8 @@ class ImportOmopVocabs extends Command
                 $chunkSizeMb,
                 $files,
                 VersionSource::CLI,
-                $athenaFiles->diskName(),
-                $athenaFiles->newPrefix(),
+                $disk ?? $athenaFiles->diskName(),
+                $disk === null ? $athenaFiles->newPrefix() : $path,
                 $userId
             );
         } catch (VocabularyImportException $e) {
@@ -94,9 +107,11 @@ class ImportOmopVocabs extends Command
         }
 
         try {
-            foreach ($version->recognisedFiles() as $file) {
-                $this->line("   - copying {$file['name']} (".number_format($file['size_bytes']).' bytes) to storage');
-                $athenaFiles->putFile($version->source_prefix.'/'.$file['name'], $path.'/'.$file['name']);
+            if ($disk === null) {
+                foreach ($version->recognisedFiles() as $file) {
+                    $this->line("   - copying {$file['name']} (".number_format($file['size_bytes']).' bytes) to storage');
+                    $athenaFiles->putFile($version->source_prefix.'/'.$file['name'], $path.'/'.$file['name']);
+                }
             }
 
             $coordinator->queue($version);
@@ -107,7 +122,27 @@ class ImportOmopVocabs extends Command
         return $this->report($version->refresh());
     }
 
-    private function headersAreValid(AthenaFiles $athenaFiles, string $path, array $described): bool
+    private function localFiles(string $path): array
+    {
+        return collect(File::files($path))
+            ->map(fn ($file) => ['name' => $file->getFilename(), 'size_bytes' => $file->getSize()])
+            ->sortBy('name')
+            ->values()
+            ->all();
+    }
+
+    private function diskFiles(string $disk, string $path): array
+    {
+        $storage = Storage::disk($disk);
+
+        return collect($storage->files($path))
+            ->map(fn (string $file) => ['name' => basename($file), 'size_bytes' => $storage->size($file)])
+            ->sortBy('name')
+            ->values()
+            ->all();
+    }
+
+    private function headersAreValid(AthenaFiles $athenaFiles, ?string $disk, string $path, array $described): bool
     {
         $valid = true;
 
@@ -116,9 +151,9 @@ class ImportOmopVocabs extends Command
                 continue;
             }
 
-            $handle = fopen($path.'/'.$file['name'], 'r');
-            $header = (string) fgets($handle);
-            fclose($handle);
+            $header = $disk === null
+                ? $this->localHeader($path.'/'.$file['name'])
+                : (string) strtok($athenaFiles->forDisk($disk)->read($path.'/'.$file['name'], 0, min(self::HEADER_BYTES, $file['size_bytes'])), "\n");
 
             $problem = $athenaFiles->headerProblem($file['name'], $file['table'], $header);
             if ($problem !== null) {
@@ -128,6 +163,15 @@ class ImportOmopVocabs extends Command
         }
 
         return $valid;
+    }
+
+    private function localHeader(string $file): string
+    {
+        $handle = fopen($file, 'r');
+        $header = (string) fgets($handle);
+        fclose($handle);
+
+        return $header;
     }
 
     private function report(OmopVocabularyVersion $version): int
