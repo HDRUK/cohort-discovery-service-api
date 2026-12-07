@@ -4,6 +4,7 @@ namespace Tests\Traits;
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 trait RefreshDatabaseLite
 {
@@ -16,6 +17,7 @@ trait RefreshDatabaseLite
     public function liteSetUp(): void
     {
         parent::setUp();
+        $this->refuseToRunAgainstNonTestDatabases();
         if (! static::$migrated) {
             if (env('APP_ENV') === 'testing') {
                 Artisan::call('migrate:fresh');
@@ -58,6 +60,24 @@ trait RefreshDatabaseLite
 
         // Start a manual transaction
         // DB::beginTransaction();
+    }
+
+    private function refuseToRunAgainstNonTestDatabases(): void
+    {
+        $databases = [
+            config('database.connections.'.config('database.default').'.database'),
+            config('database.connections.omop.database'),
+        ];
+
+        foreach ($databases as $database) {
+            if (! str_ends_with((string) $database, '_test')) {
+                throw new RuntimeException("Refusing to run tests against [{$database}]: test databases must end in _test. Check .env.testing.");
+            }
+        }
+
+        if (! str_ends_with((string) config('omop.versions.database_prefix'), '_test_')) {
+            throw new RuntimeException('Refusing to run tests: OMOP_VERSION_DATABASE_PREFIX must end in _test_ so tests never create or drop real vocabulary version databases.');
+        }
     }
 
     public function tearDown(): void
