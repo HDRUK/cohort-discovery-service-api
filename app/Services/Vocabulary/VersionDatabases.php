@@ -137,6 +137,7 @@ class VersionDatabases
             $connection = config('database.connections.'.config('database.default'));
             unset($connection['options'][PDO::MYSQL_ATTR_LOCAL_INFILE]);
             $connection['options'][PDO::MYSQL_ATTR_LOCAL_INFILE_DIRECTORY] = $this->chunkDirectory();
+            $connection['options'][PDO::ATTR_EMULATE_PREPARES] = true;
 
             config(["database.connections.{$name}" => $connection]);
         }

@@ -208,7 +208,7 @@ class ChunkLoader
 
     private function failOnWarnings(Connection $connection, string $target): void
     {
-        $count = (int) $connection->selectOne('SELECT @@warning_count AS count')->count;
+        $count = (int) array_values((array) $connection->selectOne('SHOW COUNT(*) WARNINGS'))[0];
         if ($count === 0) {
             return;
         }
