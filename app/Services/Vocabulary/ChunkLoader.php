@@ -4,6 +4,7 @@ namespace App\Services\Vocabulary;
 
 use App\Enums\OmopVocabulary\ChunkStatus;
 use App\Enums\OmopVocabulary\LoadMethod;
+use App\Exceptions\VocabularyImportException;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use Generator;
@@ -21,6 +22,8 @@ class ChunkLoader
     private const MALFORMED_SAMPLE_BYTES = 300;
 
     private const READ_PAST_END_BYTES = 1048576;
+
+    private const WARNING_SAMPLE_LIMIT = 5;
 
     public function __construct(
         private AthenaFiles $athenaFiles,
@@ -197,7 +200,28 @@ class ChunkLoader
             ." CHARACTER SET utf8mb4 FIELDS TERMINATED BY '\\t' ESCAPED BY '' LINES TERMINATED BY '\\n'"
             .' ('.implode(', ', $variables).') SET '.implode(', ', $assignments);
 
-        return (int) $pdo->exec($sql);
+        $rows = (int) $pdo->exec($sql);
+        $this->failOnWarnings($connection, $target);
+
+        return $rows;
+    }
+
+    private function failOnWarnings(Connection $connection, string $target): void
+    {
+        $count = (int) $connection->selectOne('SELECT @@warning_count AS count')->count;
+        if ($count === 0) {
+            return;
+        }
+
+        $samples = array_map(
+            fn (object $warning) => $warning->Message,
+            $connection->select('SHOW WARNINGS LIMIT '.self::WARNING_SAMPLE_LIMIT)
+        );
+
+        throw new VocabularyImportException(
+            "Loading {$target} raised {$count} warning(s), so nothing from this chunk was kept: ".implode('; ', $samples),
+            'load_warnings'
+        );
     }
 
     private function streamLoad(Connection $connection, string $target, string $path, array $columns, array $nullable): int
@@ -216,13 +240,15 @@ class ChunkLoader
                 $batch[] = $row;
 
                 if (count($batch) >= self::STREAM_BATCH_ROWS) {
-                    $rows += $connection->table($target)->insertOrIgnore($batch);
+                    $connection->table($target)->insert($batch);
+                    $rows += count($batch);
                     $batch = [];
                 }
             }
 
             if ($batch !== []) {
-                $rows += $connection->table($target)->insertOrIgnore($batch);
+                $connection->table($target)->insert($batch);
+                $rows += count($batch);
             }
         } finally {
             fclose($handle);
