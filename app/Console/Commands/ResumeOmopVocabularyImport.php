@@ -23,9 +23,13 @@ class ResumeOmopVocabularyImport extends Command
             return self::FAILURE;
         }
 
-        $interruptible = [OmopVocabularyVersion::STATUS_UPLOADING, OmopVocabularyVersion::STATUS_IMPORTING];
+        $interruptible = [
+            OmopVocabularyVersion::STATUS_UPLOADING,
+            OmopVocabularyVersion::STATUS_QUEUED,
+            OmopVocabularyVersion::STATUS_IMPORTING,
+        ];
         if (! in_array($version->getState(), [...$interruptible, OmopVocabularyVersion::STATUS_FAILED], true)) {
-            $this->error("Version {$version->id} is {$version->getState()}; only an uploading, importing or failed import can be resumed.");
+            $this->error("Version {$version->id} is {$version->getState()}; only an uploading, queued, importing or failed import can be resumed.");
 
             return self::FAILURE;
         }
