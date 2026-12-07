@@ -73,4 +73,14 @@ class OmopVocabularyCommandsTest extends TestCase
             ->expectsOutputToContain('already active')
             ->assertExitCode(1);
     }
+
+    public function test_activate_command_reruns_the_refreshes_for_the_live_version(): void
+    {
+        $candidate = $this->createReadyVersion();
+        $this->artisan('app:omop-vocabulary-activate', ['version' => $candidate->id]);
+
+        $this->artisan('app:omop-vocabulary-activate', ['version' => $candidate->id, '--refresh' => true])
+            ->expectsOutputToContain('Refreshed')
+            ->assertExitCode(0);
+    }
 }

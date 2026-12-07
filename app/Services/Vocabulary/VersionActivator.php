@@ -4,6 +4,7 @@ namespace App\Services\Vocabulary;
 
 use App\Enums\OmopVocabulary\VersionSource;
 use App\Exceptions\VocabularyActivationException;
+use App\Exceptions\VocabularyRefreshException;
 use App\Jobs\PopulateLocalConceptAncestors;
 use App\Jobs\RefreshDistributionConceptsView;
 use App\Jobs\RefreshLatestDistributionsView;
@@ -34,11 +35,22 @@ class VersionActivator
             return false;
         }
 
-        RefreshLatestDistributionsView::dispatchSync();
-        RefreshDistributionConceptsView::dispatchSync();
-        PopulateLocalConceptAncestors::dispatchSync();
+        $this->refreshDependants();
 
         return true;
+    }
+
+    public function refreshDependants(): void
+    {
+        try {
+            RefreshLatestDistributionsView::dispatchSync();
+            RefreshDistributionConceptsView::dispatchSync();
+            PopulateLocalConceptAncestors::dispatchSync();
+        } catch (Throwable $e) {
+            Log::error('Refreshing the distribution views after a vocabulary swap failed', ['error' => $e->getMessage()]);
+
+            throw new VocabularyRefreshException($e->getMessage(), 0, $e);
+        }
     }
 
     public function ensureBaseline(): ?OmopVocabularyVersion
