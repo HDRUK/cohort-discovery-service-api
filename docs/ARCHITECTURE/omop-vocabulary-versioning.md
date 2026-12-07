@@ -42,7 +42,7 @@ All in `app/Services/Vocabulary`.
 | `AthenaFiles` | Maps Athena file names to tables and checks headers. Owns the one list of managed tables and their columns (`COLUMNS`, `tables()`). Reads byte ranges from, and writes files to, a storage disk. |
 | `ImportPlanner` | Creates the version row, then plans the import: checks the stored files, builds and migrates the version database, drops the deferrable indexes, writes the chunk plan. |
 | `ChunkLoader` | Reads one chunk's byte range, then loads it and marks it done in one transaction. Rebuilds a table's deferred indexes. |
-| `ImportCoordinator` | Moves an import through its phases. Records chunk failures, retries unfinished work and finalises the version. |
+| `ImportCoordinator` | Moves an import through its stages. Records chunk failures, retries unfinished work and finalises the version. |
 | `VersionActivator` | Registers the baseline, runs the activation preflight and swap, recovers an interrupted activation, and rebuilds the views afterwards. |
 
 ## Versions and activation
@@ -87,18 +87,20 @@ All in `app/Services/Vocabulary`.
 - **A local folder** (the default). The recognised files are copied to the import disk (`omop.imports.disk`) under a new prefix, and read from there.
 - **A folder on a storage disk** (`--disk=gcs`). The files are read where they are, with ranged reads. Nothing is copied.
 
-Each file's size is recorded when the version is created. Planning refuses a stored file whose size differs, so a copy cut short or a file changed in the bucket can't load partly.
+Each file's size is recorded when the version is created. Planning, and loading whenever it starts or resumes, refuses a stored file whose size differs. So a copy cut short or a file changed in the bucket can't load partly.
 
-The queue connection defaults to `sync`, so every phase runs in the command's own process.
+The queue connection defaults to `sync`, so every stage runs in the command's own process.
 
-| Phase | What it does |
+The import's stages are the version's statuses:
+
+| Status | What happens |
 |---|---|
-| `plan` | `ImportPlanner::plan()`:<br>- checks headers<br>- records skipped files (`*_METADATA`, `PACK_CONTENT`, non-CSV)<br>- rejects fully quoted files<br>- reads the release<br>- creates and migrates the version database<br>- drops the deferrable indexes<br>- writes the chunk plan |
-| `load` | Loads byte-range chunks of each file (`ChunkLoader::load`) |
-| `index` | Rebuilds the indexes dropped in `plan`, one chunk per table |
-| `finalise` | Records row counts, per-vocabulary counts and warnings, then sets `ready` |
+| `planning` | `ImportPlanner::plan()`:<br>- checks headers<br>- records skipped files (`*_METADATA`, `PACK_CONTENT`, non-CSV)<br>- rejects fully quoted files<br>- reads the release<br>- creates and migrates the version database<br>- drops the deferrable indexes<br>- writes the chunk plan |
+| `loading` | Loads byte-range chunks of each file (`ChunkLoader::load`) |
+| `indexing` | Rebuilds the indexes dropped while planning, one chunk per table |
+| `finalising` | Records row counts, per-vocabulary counts and warnings, then moves to `ready` |
 
-`ImportCoordinator` moves a chunked phase on once its last chunk is done.
+`ImportCoordinator` moves to the next stage (`OmopVocabularyVersion::IMPORT_STAGES`) once the current stage's last chunk is done.
 
 **Loading:**
 - **Chunks** are byte ranges of `chunk_size_mb` (default 32).
@@ -112,15 +114,23 @@ The queue connection defaults to `sync`, so every phase runs in the command's ow
   - The version records which method was used.
   - The chunk being loaded is staged in its own temp directory, and the import connection sets `PDO::MYSQL_ATTR_LOCAL_INFILE_DIRECTORY` to it, so `LOCAL` loads can't read any other file.
 - **No silent coercion.** `LOAD DATA LOCAL` reports bad values (too long, not a number) as warnings rather than errors. After a bulk load, any warning fails the chunk with up to 5 sample messages, and its rows roll back. Streamed inserts run in strict mode, so bad values raise an error.
+  - The import connection uses emulated prepares. With native prepares, PDO tries `LOAD DATA` through the prepared protocol first, which leaves a warning of its own on every load.
+  - The warnings are read with `SHOW COUNT(*) WARNINGS` and `SHOW WARNINGS`, which, unlike `SELECT @@warning_count`, don't clear them first.
 - **Empty fields load as NULL** for nullable columns.
 - **Malformed rows** (the wrong number of tabs) are counted per chunk, with up to 5 samples kept.
 
 **Deferred indexes.**
 - The plan drops the primary key and every non-unique index before the load, and records them in `options.deferred_indexes`.
-- The `index` phase adds back whatever is missing, so a retry is safe. It has its own timeout, `OMOP_VOCABULARY_INDEX_TIMEOUT_SECONDS` (default 1800).
+- The `indexing` stage adds back whatever is missing, so a retry is safe. It has its own timeout, `OMOP_VOCABULARY_INDEX_TIMEOUT_SECONDS` (default 1800).
 - Unique indexes other than the primary key are never dropped.
 
-**Resume.** `app:omop-vocabulary-resume` handles an `uploading` or `importing` version whose process died (after you confirm it has stopped), or a `failed` one. It resets unfinished chunks to pending and runs the pipeline again from the interrupted phase.
+**Resume.** `app:omop-vocabulary-resume` handles a `failed` version, or one still `uploading`, `queued` or in an import stage whose process died (after you confirm it has stopped). It resets unfinished chunks to pending and queues the version again. Where to carry on is read from the chunks rather than stored:
+- no chunks → `planning`
+- unfinished `loading` chunks → `loading`
+- unfinished `indexing` chunks → `indexing`
+- otherwise → `finalising`
+
+The plan writes its chunks in the same transaction that completes it, so a plan that died halfway leaves no chunks and is simply planned again.
 
 ## Data model
 
@@ -131,33 +141,42 @@ The queue connection defaults to `sync`, so every phase runs in the command's ow
 | Identity | `label`, `source` (`baseline` or `cli`) |
 | Storage | `database_name`, `source_disk`, `source_prefix`, `files` |
 | Import settings | `options`, `load_method` |
-| State | `previous_status`, `phase`. The status itself is a model state (below). |
+| State | `previous_status`. The status itself is a model state (below). |
 | Results | `athena_release`, `vocabularies`, `row_counts`, `warnings`, `error` |
 | Audit | `created_by`, `activated_by`, `activated_at`, `deactivated_at` |
 
-**Status.** The version's status is held by `hdruk/laravel-model-states`, as for `Collection`: a `model_states` row pointing at a `states` slug, read with `getState()` and queried with the `inStatus()` scope. The slugs are constants on `OmopVocabularyVersion` (`STATUS_*`). They're listed in `config/model-states.php` and seeded by `StateSeeder`, which a deployment step runs.
+**Status.** The version's status is held by `hdruk/laravel-model-states`, used exactly as `Collection` uses it:
+- `setState()` when the version is created
+- the package's `transitionTo()`, `canTransitionTo()`, `isInState()` and `getState()`
+- `whereRelation('modelState.state', 'states.slug', …)` to query by status
+
+The slugs are constants on `OmopVocabularyVersion` (`STATUS_*`), and the allowed moves are its `$transitions`, which the package enforces (`transitions_enforced` is on). The slugs are listed in `config/model-states.php` and seeded by `StateSeeder`, which a deployment step runs.
 
 Allowed status changes (`OmopVocabularyVersion::$transitions`):
 
 | From | To |
 |---|---|
 | `uploading` | `queued`, `failed` |
-| `queued` | `importing`, `failed` |
-| `importing` | `ready`, `failed` |
+| `queued` | `planning`, `loading`, `indexing` or `finalising` (a resume carries on where it stopped), `failed` |
+| `planning` | `loading`, `failed` |
+| `loading` | `indexing`, `failed` |
+| `indexing` | `finalising`, `failed` |
+| `finalising` | `ready`, `failed` |
 | `ready` | `activating` |
 | `activating` | `active`, or back to `ready` / `archived` if the swap fails or never ran |
 | `active` | `archived` |
 | `archived` | `activating` (rollback) |
 | `failed` | `queued` (resume) |
 
-The package's own `transitionTo()` reads, checks and writes without a lock, and several chunk jobs can race on one version. So every status change goes through the model's own methods:
-- `moveTo($to, $attributes)` locks the version row (`SELECT … FOR UPDATE`) in a transaction, checks the change against `$transitions`, saves the attributes and sets the state. It throws on a disallowed change.
-- `moveToIfAllowed($to, $attributes, $condition)` does the same, but returns `false` instead of throwing. The import coordinator uses it where workers race, e.g. claiming `importing` or finalising to `ready` only while the phase is still `finalise`.
-- Both log the change.
+Status changes aren't row-locked. The import runs in one process (`sync`), and activation holds the `omop-vocabulary` cache lock. If chunks later run in parallel on Horizon, they should be serialised at the job level (unique jobs or `Redis::funnel`), not with wrappers on the model.
+
+`source` (`SOURCE_BASELINE`, `SOURCE_CLI`) and `load_method` (`LOAD_BULK`, `LOAD_STREAM`) never change once set, so they're plain string columns with constants on the model, not states.
 
 `omop_vocabulary_import_chunks` holds:
-- **What to load:** `version_id`, `phase` (`load` or `index`), `table_name`, `file`, `range_start`, `range_end`
-- **Progress:** `status`, `rows_loaded`, `malformed_rows`, `malformed_samples`, `attempts`, `error`, `started_at`, `finished_at`
+- **What to load:** `version_id`, `phase` (the stage the chunk belongs to: `loading` or `indexing`), `table_name`, `file`, `range_start`, `range_end`
+- **Progress:** `status` (`OmopVocabularyImportChunk::STATUS_*`: `pending`, `running`, `done`, `failed`), `rows_loaded`, `malformed_rows`, `malformed_samples`, `attempts`, `error`, `started_at`, `finished_at`
+
+A chunk's status is a plain column, not a model state, because the chunk's rows and its `done` mark have to commit in one transaction on the `omop_import` connection. Model states write `model_states` through the default connection, outside that transaction. An import can also have thousands of chunks.
 
 ## Commands
 
@@ -171,9 +190,8 @@ The package's own `transitionTo()` reads, checks and writes without a lock, and 
 ## Logging
 
 Logged with context arrays keyed by `version_id`:
-- every status change (info)
+- every status change, including each move between import stages (info)
 - the import plan: database, release, chunk count, load method (info)
-- each phase change (info)
 - a failed chunk (error)
 - the table swap: databases, tables moved, duration (info)
 - recovery of an interrupted activation (warning)

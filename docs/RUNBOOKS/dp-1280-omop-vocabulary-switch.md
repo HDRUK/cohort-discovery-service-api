@@ -189,7 +189,7 @@ To follow progress, open a second `tmux` window (`Ctrl-b c`) and run:
 php artisan app:omop-vocabulary-list N --watch
 ```
 
-It redraws every 5 seconds: per-file chunk progress, each index rebuild, and any error. It stops when the import finishes.
+It redraws every 5 seconds: the status, per-file chunk progress, each index rebuild, and any error. The status moves through `queued` → `planning` → `loading` → `indexing` → `finalising` → `ready`. It stops when the import finishes.
 
 **Expect** the import command to end with:
 
@@ -203,7 +203,7 @@ Version N is ready.
 
 ## 7. Only if the import stopped: resume it
 
-Use this if the VM stopped, SSH dropped outside `tmux`, or the import failed and you fixed the cause. It also works when `list` shows the version stuck in `uploading` or `queued`.
+Use this if the VM stopped, SSH dropped outside `tmux`, or the import failed and you fixed the cause. Whatever status `list` shows the version stuck in (`uploading`, `queued`, `planning`, `loading`, `indexing`, `finalising` or `failed`), resume carries on from where it stopped.
 
 **If the version is stuck in `uploading`** (option A, the VM stopped while the files were being copied): resume only works if every copy had finished. A file cut off mid-copy fails the size check below. Then start a new import (step 6).
 
