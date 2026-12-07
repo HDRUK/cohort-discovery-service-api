@@ -49,7 +49,8 @@ All in `app/Services/Vocabulary`.
 
 - **One database per version**, named `{prefix}cdm{major}{minor}_v{id}`, e.g. `omop_cdm54_v12`.
   - The name comes from `omop.versions.database_prefix` and `omop.cdm_version`.
-  - It's created as utf8mb4 and built by running `database/migrations_omop`, the one canonical schema.
+  - It's created as utf8mb4 and built by running `database/migrations_omop`, the one canonical schema. The version connection forces `utf8mb4_unicode_ci`, even if the `omop` connection is set to utf8mb3 to match the live database. Otherwise Laravel would add the connection's charset to every `CREATE TABLE`.
+  - The schema check compares columns and primary keys, not secondary indexes. The runbook compares indexes with the live database by hand before activation.
   - The version connection ignores any `url` on the `omop` connection, because a URL's database would override the version's.
 - **Baseline.**
   - The first import, or the first activation, registers the vocabulary that's already loaded as a version (`source=baseline`), so it can always be rolled back to.

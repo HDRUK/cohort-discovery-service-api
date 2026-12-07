@@ -14,6 +14,11 @@ How the feature works is in [`docs/ARCHITECTURE/omop-vocabulary-versioning.md`](
 - [ ] Tell the team in the usual channel: the environment, and that the Term Directory and NLP search will switch vocabulary at step 9.
 - [ ] Allow most of a working day. Measured locally on the lean file set (2.9 GB): load 13 min, index 5½ min, finalise under 1 min. Cloud SQL will be slower.
 - [ ] **The VM is stopped every day at 18:00 Europe/London** (Cloud Scheduler job `stop-db-migration-vm`). Start in the morning, or pause that job until you've finished. If the VM stops mid-import, step 7 resumes it. If it stops mid-activation, step 9 recovers it.
+- [ ] **One-off infrastructure checks.** None of this is in Terraform, so check it by hand the first time in each environment. If any of these is missing, stop and ask whoever owns the infrastructure.
+  - The VM is on the private-services VPC subnet (`10.160.10.0/24`), so it can reach Cloud SQL's private IP and Memorystore (Redis).
+  - The VM can log in to MySQL. The API's user `hdr-sql-<env>` only accepts connections from the Cloud Run connector range `10.160.20.0/28`, so the VM may need its own user with the grants in step 4. Step 3's `db:show` proves the login works.
+  - The VM's service account has `roles/storage.objectViewer` on the bucket `hdr-cohort-metadata-<env>`, and the VM's access scopes allow storage reads. This is only needed for option B in step 5. Whoever uploads the files needs `objectCreator`.
+  - The Cloud SQL `local_infile` flag isn't set in any environment today, so the import loads with batched inserts. That's slower than the timings below, so allow more of the day.
 - [ ] The API release containing DP-1280 is already deployed to this environment. Its deploy creates the two empty tables `omop_vocabulary_versions` and `omop_vocabulary_import_chunks` in the app database, and its deployment step seeds the version statuses (`uploading` … `archived`) into the `states` table. It doesn't touch the vocabulary database.
 
 ## 1. Start the VM and open `tmux`
@@ -43,11 +48,24 @@ It must match the Cloud Run API service for this environment. Check these values
 
 | Setting | Must be |
 |---|---|
-| `DB_*` and `DB_OMOP_*` | Same as the API. `DB_OMOP_DATABASE` is the live vocabulary database (`omop-full-vocabulary`). |
+| `DB_*` and `DB_OMOP_*` | Same as the API, except the user if the VM needs its own (step 0). `DB_OMOP_DATABASE` must be set explicitly to the live vocabulary database (`omop-full-vocabulary`). Unset, it falls back to the app database. |
+| `DB_OMOP_CHARSET` / `DB_OMOP_COLLATION` | Unset, or `utf8mb4` / `utf8mb4_unicode_ci`. New versions are always built as utf8mb4 either way. |
 | `DB_OMOP_HOST` | Same server as `DB_HOST`. Activation moves tables between databases on one server. |
-| `CACHE_STORE` | Same as the API, so the VM and the API share the rebuild lock. |
+| `CACHE_STORE`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PREFIX`, `REDIS_CACHE_DB` | Same as the API (`redis`; prefix `prod:`, `preprod:` …), so the VM and the API share the vocabulary and rebuild locks. |
+| `OMOP_VOCABULARY_QUEUE_CONNECTION` | Unset. The import then runs in the command's own process, with no queue worker. |
 | `OMOP_VOCABULARY_IMPORT_DISK` | `local`. Only used when you import from a folder on the VM (step 5, option A): the import copies the files into `storage/app/private/vocabulary-imports/` and reads them from there. |
-| `GOOGLE_CLOUD_STORAGE_BUCKET` and credentials | Only for importing from a bucket (step 5, option B). The `gcs` disk must point at the bucket holding the Athena files, and the VM's service account (or `GOOGLE_APPLICATION_CREDENTIALS`) must be able to read it. |
+| `GOOGLE_CLOUD_STORAGE_BUCKET` | Only for option B in step 5: `hdr-cohort-metadata-<env>`, the bucket holding the Athena files. |
+| `GOOGLE_CLOUD_STORAGE_PATH_PREFIX` | Unset or empty, as on the API. If set, the import path in step 6 is relative to it. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Unset, so the VM's own service account is used. If it's copied from the API's settings and points at a key file that isn't on the VM, every bucket read fails. |
+
+Check PHP has what the import needs:
+
+```bash
+php -m | grep -E '^(pdo_mysql|redis)$'
+php -r 'echo ini_get("memory_limit"), PHP_EOL;'
+```
+
+**Expect:** both `pdo_mysql` and `redis` listed, and a memory limit of `256M` or more, or `-1`.
 
 Then check that the two connections point at the same server:
 
@@ -60,10 +78,14 @@ php artisan db:show --database=omop
 
 ## 4. Check database rights, load method and disk space
 
-Open a MySQL prompt on the vocabulary connection:
+The import uses **both** connections:
+- The app connection (`DB_USERNAME`) creates and drops the version databases, loads the rows, rebuilds the indexes and runs the activation swap.
+- The vocabulary connection (`DB_OMOP_USERNAME`) builds each version's tables.
+
+Check the grants for both. In every environment today they are the same user, but check anyway.
 
 ```bash
-php artisan db omop
+php artisan db
 ```
 
 At the `mysql>` prompt:
@@ -74,9 +96,16 @@ SHOW VARIABLES LIKE 'local_infile';
 exit
 ```
 
+Then the same `SHOW GRANTS;` on the vocabulary connection:
+
+```bash
+php artisan db omop
+```
+
 **Expect:**
-- The grants allow `CREATE`, `DROP`, `ALTER`, `INSERT`, `SELECT` on `omop_%` and on `omop-full-vocabulary`. → If not: **T4**.
-- `local_infile` is `ON`. `OFF` still works, but loads with batched inserts and is several times slower.
+- **`DB_USERNAME`:** grants allow `CREATE`, `DROP`, `ALTER`, `INDEX`, `INSERT`, `SELECT` on `` `omop\_%` `` and on `` `omop-full-vocabulary` ``. → If not: **T4**.
+- **`DB_OMOP_USERNAME`:** grants allow `CREATE`, `ALTER`, `INDEX`, `DROP`, `INSERT`, `SELECT` on `` `omop\_%` ``. → If not: **T4**.
+- **`local_infile`:** `OFF` is expected (step 0). It still works, but loads with batched inserts.
 
 Check disk space:
 
@@ -174,7 +203,9 @@ Version N is ready.
 
 ## 7. Only if the import stopped: resume it
 
-Use this if the VM stopped, SSH dropped outside `tmux`, or the import failed and you fixed the cause. It also works when `list` shows the version stuck in `uploading`, because the VM stopped while the files were being copied (option A).
+Use this if the VM stopped, SSH dropped outside `tmux`, or the import failed and you fixed the cause. It also works when `list` shows the version stuck in `uploading` or `queued`.
+
+**If the version is stuck in `uploading`** (option A, the VM stopped while the files were being copied): resume only works if every copy had finished. A file cut off mid-copy fails the size check below. Then start a new import (step 6).
 
 ```bash
 ps aux | grep import-omop-vocabs        # the original process must have gone
@@ -200,6 +231,23 @@ php artisan app:omop-vocabulary-list N
 - Warnings:
   - A handful of `malformed rows` is normal. Thousands means a damaged file: re-download it.
   - `incomplete_tables` means `concept` or `concept_ancestor` is empty or missing. Activation will refuse this version. Re-import.
+
+Compare the indexes with the live vocabulary. The schema check only compares columns and primary keys, so an index added to live by hand wouldn't show up there. If one is missing from the new version, queries slow down after the swap.
+
+```bash
+php artisan db
+```
+
+```sql
+SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS
+WHERE TABLE_SCHEMA = 'omop-full-vocabulary' AND TABLE_NAME IN ('concept', 'concept_ancestor', 'concept_synonym')
+  AND (TABLE_NAME, INDEX_NAME) NOT IN (
+    SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = 'omop_cdm54_vN')
+GROUP BY TABLE_NAME, INDEX_NAME;
+exit
+```
+
+**Expect:** an empty result. Otherwise, stop and tell the dev team which indexes are listed, before step 9.
 
 Compare it with what's live now:
 
@@ -265,7 +313,7 @@ php artisan app:omop-vocabulary-activate 1
 Fix `DB_OMOP_*` in the VM's `.env` to match the API service, then repeat step 3.
 
 **T4. A grant is missing.**
-Ask for the DB user to be granted `CREATE`, `DROP`, `ALTER`, `INSERT`, `SELECT` on `` `omop\_%`.* `` and on `` `omop-full-vocabulary`.* ``. Don't carry on without them. The import fails at its first step, and activation fails at the swap.
+Ask for the DB user to be granted `CREATE`, `DROP`, `ALTER`, `INDEX`, `INSERT`, `SELECT` on `` `omop\_%`.* `` and on `` `omop-full-vocabulary`.* ``. Don't carry on without them. The import fails at its first step, and activation fails at the swap.
 
 **T6. The import failed.**
 1. Read the error with `php artisan app:omop-vocabulary-list N`.
@@ -302,5 +350,8 @@ php artisan app:omop-vocabulary-activate N --refresh
 ```
 
 **Expect:** `Refreshed the distribution views and concept ancestors for version N.`
+
+**T11. `Another vocabulary import or activation is running`.**
+The `omop-vocabulary` lock is held. Check `tmux` and `ps aux | grep artisan` for another import or activation, and let it finish. If nothing is running, the lock expires on its own within `OMOP_VOCABULARY_LOCK_SECONDS` (10 minutes by default).
 
 **Anything else.** Stop and ask before trying anything by hand. In particular, don't `RENAME`, `DROP` or `TRUNCATE` anything in `omop-full-vocabulary` or the `omop_cdm54_v*` databases.
