@@ -83,4 +83,20 @@ class OmopVocabularyCommandsTest extends TestCase
             ->expectsOutputToContain('Refreshed')
             ->assertExitCode(0);
     }
+
+    public function test_refresh_on_a_version_that_is_not_live_is_refused_without_swapping(): void
+    {
+        $candidate = $this->createReadyVersion(function (string $database) {
+            DB::table("{$database}.concept")
+                ->where('concept_id', self::SEEDED_CONCEPT_ID)
+                ->update(['concept_name' => 'Renamed in the candidate']);
+        });
+
+        $this->artisan('app:omop-vocabulary-activate', ['version' => $candidate->id, '--refresh' => true])
+            ->expectsOutputToContain("isn't live")
+            ->assertExitCode(1);
+
+        $this->assertSame(OmopVocabularyVersion::STATUS_READY, $candidate->refresh()->getState());
+        $this->assertSame(self::SEEDED_CONCEPT_NAME, $this->liveConceptName(self::SEEDED_CONCEPT_ID));
+    }
 }

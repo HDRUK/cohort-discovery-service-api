@@ -36,6 +36,12 @@ class ActivateOmopVocabularyVersion extends Command
             return self::FAILURE;
         }
 
+        if ($this->option('refresh')) {
+            $this->error("Version {$version->id} isn't live, so --refresh can't run for it. Nothing was swapped.");
+
+            return self::FAILURE;
+        }
+
         $interrupted = $version->getState() === OmopVocabularyVersion::STATUS_ACTIVATING;
         if (! $interrupted && ! $version->canBeActivated()) {
             $this->error("Version {$version->id} is {$version->getState()} and can't be activated.");
