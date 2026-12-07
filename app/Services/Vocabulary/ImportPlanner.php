@@ -49,7 +49,6 @@ class ImportPlanner
             'options' => [
                 'chunk_size_bytes' => ($chunkSizeMb ?? config('omop.imports.chunk_size_mb')) * self::BYTES_PER_MB,
             ],
-            'warnings' => $this->athenaFiles->skippedFileWarnings($described),
             'created_by' => $createdBy,
         ]);
     }

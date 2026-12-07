@@ -198,7 +198,6 @@ php artisan app:omop-vocabulary-list N
 - The row counts are plausible. For a full Athena release, `concept` is in the millions and `concept_ancestor` in the tens of millions.
 - **`Schema: matches database/migrations_omop.`** → If it lists differences: **T8**.
 - Warnings:
-  - `cpt4_skipped` is expected.
   - A handful of `malformed rows` is normal. Thousands means a damaged file: re-download it.
   - `incomplete_tables` means `concept` or `concept_ancestor` is empty or missing. Activation will refuse this version. Re-import.
 

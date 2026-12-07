@@ -92,7 +92,7 @@ The queue connection defaults to `sync`, so every phase runs in the command's ow
 
 | Phase | What it does |
 |---|---|
-| `plan` | `ImportPlanner::plan()`:<br>- checks headers<br>- records skipped files (CPT4, `*_METADATA`, `PACK_CONTENT`, non-CSV)<br>- rejects fully quoted files<br>- reads the release<br>- creates and migrates the version database<br>- drops the deferrable indexes<br>- writes the chunk plan |
+| `plan` | `ImportPlanner::plan()`:<br>- checks headers<br>- records skipped files (`*_METADATA`, `PACK_CONTENT`, non-CSV)<br>- rejects fully quoted files<br>- reads the release<br>- creates and migrates the version database<br>- drops the deferrable indexes<br>- writes the chunk plan |
 | `load` | Loads byte-range chunks of each file (`ChunkLoader::load`) |
 | `index` | Rebuilds the indexes dropped in `plan`, one chunk per table |
 | `finalise` | Records row counts, per-vocabulary counts and warnings, then sets `ready` |

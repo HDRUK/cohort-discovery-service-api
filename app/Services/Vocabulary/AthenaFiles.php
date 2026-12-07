@@ -41,8 +41,6 @@ class AthenaFiles
 
     public const REQUIRED_TABLES = ['concept', 'concept_ancestor'];
 
-    private const CPT4_FILE = 'concept_cpt4.csv';
-
     private ?string $disk = null;
 
     public static function tables(): array
@@ -98,21 +96,6 @@ class AthenaFiles
         $tables = array_filter(array_column($describedFiles, 'table'));
 
         return array_values(array_unique(array_diff_assoc($tables, array_unique($tables))));
-    }
-
-    public function skippedFileWarnings(array $describedFiles): array
-    {
-        $warnings = [];
-        foreach ($describedFiles as $file) {
-            if ($file['table'] === null && strtolower($file['name']) === self::CPT4_FILE) {
-                $warnings[] = [
-                    'code' => 'cpt4_skipped',
-                    'message' => "{$file['name']} was skipped (CPT4 isn't imported).",
-                ];
-            }
-        }
-
-        return $warnings;
     }
 
     public function headerProblem(string $fileName, string $table, string $headerLine): ?string
@@ -193,10 +176,6 @@ class AthenaFiles
 
     private function skipReason(string $fileName): string
     {
-        if (strtolower($fileName) === self::CPT4_FILE) {
-            return 'cpt4_not_imported';
-        }
-
         return strtolower(pathinfo($fileName, PATHINFO_EXTENSION)) === 'csv' ? 'not_a_vocabulary_table' : 'not_a_csv';
     }
 
