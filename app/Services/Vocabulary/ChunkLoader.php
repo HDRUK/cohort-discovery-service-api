@@ -149,7 +149,7 @@ class ChunkLoader
     private function writeWellFormedLines(OmopVocabularyImportChunk $chunk, OmopVocabularyVersion $version, int $columnCount): array
     {
         $file = collect($version->files)->firstWhere('name', $chunk->file);
-        $path = tempnam(sys_get_temp_dir(), 'omop_chunk_');
+        $path = tempnam($this->databases->chunkDirectory(), 'omop_chunk_');
         $out = fopen($path, 'w');
         $malformedRows = 0;
         $samples = [];

@@ -19,6 +19,8 @@ class VersionDatabases
 
     public const IMPORT_CONNECTION = 'omop_import';
 
+    private const CHUNK_DIRECTORY = 'omop-vocabulary-chunks';
+
     public const LOCK_KEY = 'omop-vocabulary';
 
     private const SWAP_LOCK_WAIT_SECONDS = 10;
@@ -128,12 +130,23 @@ class VersionDatabases
 
         if (config("database.connections.{$name}") === null) {
             $connection = config('database.connections.'.config('database.default'));
-            $connection['options'][PDO::MYSQL_ATTR_LOCAL_INFILE] = true;
+            unset($connection['options'][PDO::MYSQL_ATTR_LOCAL_INFILE]);
+            $connection['options'][PDO::MYSQL_ATTR_LOCAL_INFILE_DIRECTORY] = $this->chunkDirectory();
 
             config(["database.connections.{$name}" => $connection]);
         }
 
         return DB::connection($name);
+    }
+
+    public function chunkDirectory(): string
+    {
+        $directory = sys_get_temp_dir().'/'.self::CHUNK_DIRECTORY;
+        if (! is_dir($directory)) {
+            mkdir($directory, 0700, true);
+        }
+
+        return (string) realpath($directory);
     }
 
     public function localInfileEnabled(): bool
