@@ -32,11 +32,6 @@ class AthenaFiles
             'relationship_id', 'relationship_name', 'is_hierarchical', 'defines_ancestry',
             'reverse_relationship_id', 'relationship_concept_id',
         ],
-        'drug_strength' => [
-            'drug_concept_id', 'ingredient_concept_id', 'amount_value', 'amount_unit_concept_id',
-            'numerator_value', 'numerator_unit_concept_id', 'denominator_value', 'denominator_unit_concept_id',
-            'box_size', 'valid_start_date', 'valid_end_date', 'invalid_reason',
-        ],
     ];
 
     public const REQUIRED_TABLES = ['concept', 'concept_ancestor'];

@@ -131,7 +131,8 @@ Either way:
 Then choose the file set.
    - **Required:** `CONCEPT.csv` and `CONCEPT_ANCESTOR.csv`.
    - **Always include `VOCABULARY.csv`.** The release label is read from it.
-   - The lean set leaves out `CONCEPT_RELATIONSHIP` (2.1 GB) and `DRUG_STRENGTH`. **After activation, those two live tables are empty.** Nothing in Daphne reads them today.
+   - The lean set leaves out `CONCEPT_RELATIONSHIP` (2.1 GB). **After activation, the live `concept_relationship` table is empty.** Nothing in Daphne reads it today.
+   - `DRUG_STRENGTH.csv` is never imported. If it's in the folder, it's skipped like any other file that isn't a vocabulary table.
 
 **Option A: lean set on the VM.** Make a folder of symlinks, so nothing is edited:
 
