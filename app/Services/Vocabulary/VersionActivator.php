@@ -26,6 +26,7 @@ class VersionActivator
         try {
             $swapped = $this->databases->exclusively(fn () => $this->swapIn($versionId, $activatedBy));
         } catch (VocabularyActivationException $e) {
+            Log::error('OMOP vocabulary activation refused', ['version_id' => $versionId, 'error' => $e->getMessage()]);
             OmopVocabularyVersion::whereKey($versionId)->update(['error' => $e->getMessage()]);
 
             throw $e;
@@ -139,6 +140,11 @@ class VersionActivator
         }
 
         $swapNeverHappened = $this->databases->managedTablesIn($interrupted->database_name) !== [];
+        Log::warning('Recovering an interrupted OMOP vocabulary activation', [
+            'version_id' => $interrupted->id,
+            'outcome' => $swapNeverHappened ? 'swap never happened; restoring previous status' : 'swap happened; recording it',
+        ]);
+
         if ($swapNeverHappened) {
             $interrupted->moveTo(
                 $interrupted->previous_status ?? OmopVocabularyVersion::STATUS_READY,

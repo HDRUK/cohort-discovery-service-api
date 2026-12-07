@@ -60,6 +60,14 @@ class ImportCoordinator
             'finished_at' => now(),
         ]);
 
+        Log::error('OMOP vocabulary import chunk failed', [
+            'version_id' => $chunk->version_id,
+            'chunk_id' => $chunk->id,
+            'chunk' => $this->describeChunk($chunk),
+            'attempts' => $chunk->attempts,
+            'error' => $message,
+        ]);
+
         $this->fail($chunk->version_id, $this->describeChunk($chunk).' failed: '.$message);
     }
 

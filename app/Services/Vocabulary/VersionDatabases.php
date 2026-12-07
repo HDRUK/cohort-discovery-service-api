@@ -9,6 +9,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use PDO;
@@ -174,10 +175,20 @@ class VersionDatabases
             $this->assertHoldsNoVocabulary($outgoingDatabase);
         }
 
+        $started = microtime(true);
         $this->renameTables(array_merge(
             $this->moves($live, $outgoingDatabase ?? $live, $liveTables),
             $this->moves($incomingDatabase, $live, $incomingTables)
         ));
+
+        Log::info('OMOP vocabulary tables swapped', [
+            'live_database' => $live,
+            'incoming_database' => $incomingDatabase,
+            'outgoing_database' => $outgoingDatabase,
+            'tables_in' => $incomingTables,
+            'tables_out' => $liveTables,
+            'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+        ]);
     }
 
     public function archiveLiveInto(string $database): void

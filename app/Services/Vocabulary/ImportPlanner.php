@@ -10,6 +10,7 @@ use App\Exceptions\VocabularyImportException;
 use App\Models\OmopVocabularyImportChunk;
 use App\Models\OmopVocabularyVersion;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class ImportPlanner
 {
@@ -89,6 +90,14 @@ class ImportPlanner
                 'vocabularies' => null,
             ]);
         });
+
+        Log::info('OMOP vocabulary import planned', [
+            'version_id' => $version->id,
+            'database' => $database,
+            'release' => $release,
+            'chunks' => count($chunks),
+            'load_method' => $version->load_method?->value,
+        ]);
     }
 
     private function assertFilesImportable(array $described): void
