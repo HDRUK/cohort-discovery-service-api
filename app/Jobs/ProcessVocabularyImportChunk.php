@@ -11,6 +11,7 @@ use App\Services\Vocabulary\ImportCoordinator;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class ProcessVocabularyImportChunk implements ShouldQueue
@@ -50,7 +51,7 @@ class ProcessVocabularyImportChunk implements ShouldQueue
             ->where('status', '!=', ChunkStatus::DONE)
             ->update([
                 'status' => ChunkStatus::RUNNING,
-                'attempts' => $chunk->attempts + 1,
+                'attempts' => DB::raw('attempts + 1'),
                 'started_at' => now(),
                 'error' => null,
             ]);
