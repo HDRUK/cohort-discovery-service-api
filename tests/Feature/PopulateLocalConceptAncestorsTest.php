@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Jobs\PopulateLocalConceptAncestors;
 use App\Models\Collection;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -55,5 +57,23 @@ class PopulateLocalConceptAncestorsTest extends TestCase
         PopulateLocalConceptAncestors::dispatchSync();
 
         $this->assertSame(0, DB::table('concept_ancestors')->count());
+    }
+
+    public function test_a_rebuild_waits_for_a_running_rebuild_instead_of_dropping_its_staging_table(): void
+    {
+        DB::table('concept_ancestors')->insert(['parent_concept_id' => 111, 'child_concept_id' => 222]);
+        $running = Cache::lock(PopulateLocalConceptAncestors::LOCK_KEY, 30);
+        $running->get();
+
+        $job = new PopulateLocalConceptAncestors();
+        $job->lockWaitSeconds = 1;
+
+        try {
+            $this->expectException(LockTimeoutException::class);
+            $job->handle();
+        } finally {
+            $running->release();
+            $this->assertDatabaseHas('concept_ancestors', ['parent_concept_id' => 111, 'child_concept_id' => 222]);
+        }
     }
 }

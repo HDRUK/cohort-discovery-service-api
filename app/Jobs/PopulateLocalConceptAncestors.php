@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -20,7 +21,18 @@ class PopulateLocalConceptAncestors implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
+    public const LOCK_KEY = 'populate-local-concept-ancestors';
+
+    private const LOCK_SECONDS = 3600;
+
+    public int $lockWaitSeconds = 600;
+
     public function handle(): void
+    {
+        Cache::lock(self::LOCK_KEY, self::LOCK_SECONDS)->block($this->lockWaitSeconds, fn () => $this->rebuild());
+    }
+
+    private function rebuild(): void
     {
         $table = (new LocalConceptAncestor())->getTable();
         $staging = "{$table}_new";
