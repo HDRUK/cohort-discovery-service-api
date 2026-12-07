@@ -57,7 +57,7 @@ class ImportPlanner
         $athenaFiles = $this->athenaFiles->forDisk($version->source_disk);
         $files = $version->recognisedFiles();
 
-        $this->assertStoredFilesImportable($version, $athenaFiles, $files);
+        $this->assertStoredFilesImportable($version);
 
         $release = $this->releaseIn($version, $athenaFiles, $files);
 
@@ -117,8 +117,11 @@ class ImportPlanner
         }
     }
 
-    private function assertStoredFilesImportable(OmopVocabularyVersion $version, AthenaFiles $athenaFiles, array $files): void
+    public function assertStoredFilesImportable(OmopVocabularyVersion $version): void
     {
+        $athenaFiles = $this->athenaFiles->forDisk($version->source_disk);
+        $files = $version->recognisedFiles();
+
         $this->assertFilesImportable($files);
 
         foreach ($files as $file) {

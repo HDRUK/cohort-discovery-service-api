@@ -38,6 +38,8 @@ class ImportCoordinator
         if ($stage === OmopVocabularyVersion::STATUS_PLANNING) {
             $this->planner->plan($version);
             $this->transition($version->refresh(), OmopVocabularyVersion::STATUS_LOADING);
+        } elseif ($stage === OmopVocabularyVersion::STATUS_LOADING) {
+            $this->planner->assertStoredFilesImportable($version);
         }
 
         $this->dispatchStage($version->refresh());
