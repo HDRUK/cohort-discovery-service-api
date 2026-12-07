@@ -49,6 +49,13 @@ class ResumeOmopVocabularyImport extends Command
         }
 
         $version->refresh();
+        if (in_array($version->getState(), [OmopVocabularyVersion::STATUS_QUEUED, OmopVocabularyVersion::STATUS_IMPORTING], true)) {
+            $this->info("Version {$version->id} is {$version->getState()} on the vocabulary queue.");
+            $this->line("   Follow it with: php artisan app:omop-vocabulary-list {$version->id} --watch");
+
+            return self::SUCCESS;
+        }
+
         if ($version->getState() !== OmopVocabularyVersion::STATUS_READY) {
             $this->error("Version {$version->id} is {$version->getState()}: {$version->error}");
 
