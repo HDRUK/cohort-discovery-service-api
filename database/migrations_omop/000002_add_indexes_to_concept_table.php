@@ -6,13 +6,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class () extends Migration {
     /**
-     * Use the omop connection instead of the default.
-     *
-     * @var string
-     */
-    protected $connection = 'omop';
-
-    /**
      * Run the migrations.
      */
     public function up(): void
