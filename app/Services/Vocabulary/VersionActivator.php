@@ -123,7 +123,15 @@ class VersionActivator
         try {
             $this->recordSwap($target, $outgoing, $outgoingDatabase, $activatedBy);
         } catch (Throwable $e) {
-            $this->undoSwap($incomingDatabase, $outgoingDatabase, $e);
+            if (! $this->undoSwap($incomingDatabase, $outgoingDatabase, $e)) {
+                throw new VocabularyActivationException(
+                    "Version {$target->id}'s tables are live, but recording that failed ({$e->getMessage()}) and the swap "
+                    ."couldn't be undone. Run app:omop-vocabulary-activate {$target->id} again to record it.",
+                    0,
+                    $e
+                );
+            }
+
             $target->refresh()->moveTo($previousStatus, ['previous_status' => null]);
 
             throw $e;
@@ -224,7 +232,7 @@ class VersionActivator
         }
     }
 
-    private function undoSwap(string $incomingDatabase, ?string $outgoingDatabase, Throwable $cause): void
+    private function undoSwap(string $incomingDatabase, ?string $outgoingDatabase, Throwable $cause): bool
     {
         try {
             if ($outgoingDatabase === null) {
@@ -232,6 +240,8 @@ class VersionActivator
             } else {
                 $this->databases->swap($incomingDatabase, $outgoingDatabase);
             }
+
+            return true;
         } catch (Throwable $e) {
             Log::critical('Vocabulary swap could not be undone after a failed status update', [
                 'incoming_database' => $incomingDatabase,
@@ -239,6 +249,8 @@ class VersionActivator
                 'cause' => $cause->getMessage(),
                 'error' => $e->getMessage(),
             ]);
+
+            return false;
         }
     }
 }
