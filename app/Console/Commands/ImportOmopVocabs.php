@@ -2,450 +2,206 @@
 
 namespace App\Console\Commands;
 
+use App\Exceptions\VocabularyImportException;
+use App\Models\OmopVocabularyVersion;
+use App\Models\User;
+use App\Services\Vocabulary\AthenaFiles;
+use App\Services\Vocabulary\VersionActivator;
+use App\Services\Vocabulary\VersionDatabases;
+use App\Services\Vocabulary\ImportCoordinator;
+use App\Services\Vocabulary\ImportPlanner;
 use Illuminate\Console\Command;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 class ImportOmopVocabs extends Command
 {
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
     protected $signature = 'app:import-omop-vocabs
-        {path : Path to Athena vocabulary files}
-        {--truncate : Truncate existing vocabulary tables before import}
-        {--bulk : Use LOAD DATA INFILE for large tables (faster)}
-        {--create-schema : Create OMOP vocabulary schema if it does not exist}
-        {--clean-file : Clean input files before import (fix malformed CSVs) - THIS IS VERY SLOW! YOU SHOULD GRAB A TEA!}
-        {--table= : Only import this specific table (e.g. CONCEPT_SYNONYM)}';
+        {path : Folder holding the unpacked Athena vocabulary files (a folder on --disk when given)}
+        {--disk= : Read the files from this storage disk, e.g. gcs, instead of the local filesystem}
+        {--label= : Name to identify this version by}
+        {--chunk-size-mb= : Size of each loading chunk in MB}
+        {--user= : ID of the admin starting the import}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = <<<'DESC'
-Import OMOP Athena vocabulary TSVs into the OMOP database.
+    private const HEADER_BYTES = 65536;
 
-Notes:
-- To avoid running out of memory, ensure MySQL allows local infile:
-    1. Edit your my.cnf (e.g., /etc/my.cnf or /usr/local/etc/my.cnf)
-       - Set `secure_file_priv = ""`
-       - Set `local_infile = 1`
-    2. Restart MySQL (`brew services restart mysql` on macOS)
+    private const LOCKED_MESSAGE = 'Another vocabulary import or activation is running (lock omop-vocabulary). Try again when it has finished.';
 
-- Athena-exported CSVs often contain malformed data. Clean them first:
-    - Install csvkit (`brew install csvkit`)
-    - Convert CSV to clean tab-delimited format:
-      `csvformat -T FILENNAME.csv > FILENAME_clean.tsv`
+    protected $description = 'Import an Athena OMOP vocabulary release into a new vocabulary version. The live vocabulary is never changed; activate the version afterwards.';
 
-- Then run the import command using the cleaned TSVs.
-DESC;
+    public function handle(
+        AthenaFiles $athenaFiles,
+        VersionDatabases $databases,
+        VersionActivator $activator,
+        ImportPlanner $planner,
+        ImportCoordinator $coordinator
+    ): int {
+        $disk = $this->option('disk');
+        $path = $disk === null ? rtrim((string) $this->argument('path'), '/') : trim((string) $this->argument('path'), '/');
 
-    protected array $vocabFiles = [
-        'VOCABULARY',
-        'DOMAIN',
-        'CONCEPT_CLASS',
-        'RELATIONSHIP',
-        'CONCEPT_RELATIONSHIP',
-        'CONCEPT_SYNONYM',
-        'CONCEPT_ANCESTOR',
-        'CONCEPT',
-        'DRUG_STRENGTH',
-    ];
+        if ($disk !== null && config("filesystems.disks.{$disk}") === null) {
+            $this->error("Storage disk [{$disk}] isn't configured.");
 
-    /**
-     * Execute the console command.
-     */
-    public function handle()
+            return self::FAILURE;
+        }
+
+        if ($disk === null && ! is_dir($path)) {
+            $this->error("Folder not found: {$path}");
+
+            return self::FAILURE;
+        }
+
+        $userId = $this->option('user') === null ? null : (int) $this->option('user');
+        if ($userId !== null && ! User::whereKey($userId)->exists()) {
+            $this->error("User {$userId} doesn't exist.");
+
+            return self::FAILURE;
+        }
+
+        $chunkSizeMb = $this->option('chunk-size-mb') === null ? null : (int) $this->option('chunk-size-mb');
+        if ($chunkSizeMb !== null && $chunkSizeMb < 1) {
+            $this->error('--chunk-size-mb must be at least 1.');
+
+            return self::FAILURE;
+        }
+
+        $files = $disk === null ? $this->localFiles($path) : $this->diskFiles($disk, $path);
+        if ($files === []) {
+            $this->error("No files found in {$path}.");
+
+            return self::FAILURE;
+        }
+
+        $described = $athenaFiles->describe($files);
+        if (! $this->headersAreValid($athenaFiles, $disk, $path, $described)) {
+            return self::FAILURE;
+        }
+
+        try {
+            $baseline = $databases->exclusively(fn () => $activator->ensureBaseline());
+        } catch (LockTimeoutException) {
+            $this->error(self::LOCKED_MESSAGE);
+
+            return self::FAILURE;
+        }
+        if ($baseline !== null) {
+            $this->line("Live vocabulary is version {$baseline->id} ({$baseline->label}, release ".($baseline->athena_release ?? 'unknown').').');
+        }
+
+        try {
+            $version = $planner->create(
+                (string) ($this->option('label') ?? 'CLI import '.now()->format('Y-m-d H:i')),
+                $chunkSizeMb,
+                $files,
+                OmopVocabularyVersion::SOURCE_CLI,
+                $disk ?? $athenaFiles->diskName(),
+                $disk === null ? $athenaFiles->newPrefix() : $path,
+                $userId
+            );
+        } catch (VocabularyImportException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $this->info("Created vocabulary version {$version->id} ({$version->label}).");
+        $this->line("   Follow it from another session with: php artisan app:omop-vocabulary-list {$version->id} --watch");
+        foreach ($described as $file) {
+            if ($file['table'] === null) {
+                $this->line("   - skipped {$file['name']} ({$file['reason']})");
+            }
+        }
+
+        try {
+            if ($disk === null) {
+                foreach ($version->recognisedFiles() as $file) {
+                    $this->line("   - copying {$file['name']} (".number_format($file['size_bytes']).' bytes) to storage');
+                    $athenaFiles->putFile($version->source_prefix.'/'.$file['name'], $path.'/'.$file['name']);
+                }
+            }
+
+            $coordinator->queue($version);
+        } catch (Throwable $e) {
+            $coordinator->fail($version->id, $e->getMessage());
+        }
+
+        return $this->report($version->refresh());
+    }
+
+    private function localFiles(string $path): array
     {
-        $path = rtrim($this->argument('path'), '/');
-        $useBulk = $this->option('bulk');
-        /** @var string|null $shouldTruncate */
-        $shouldTruncate = $this->option('truncate') ?: false;
-        /** @var string|null $shouldClean */
-        $shouldClean = $this->option('clean-file') ?: false;
-        $tmpFile = '';
+        return collect(File::files($path))
+            ->map(fn ($file) => ['name' => $file->getFilename(), 'size_bytes' => $file->getSize()])
+            ->sortBy('name')
+            ->values()
+            ->all();
+    }
 
-        $tableFilter = $this->option('table') ? strtoupper($this->option('table')) : null;
+    private function diskFiles(string $disk, string $path): array
+    {
+        $storage = Storage::disk($disk);
 
-        if ($tableFilter && ! in_array($tableFilter, $this->vocabFiles)) {
-            $this->error("Unknown table: {$tableFilter}. Valid tables: ".implode(', ', $this->vocabFiles));
-            return;
-        }
+        return collect($storage->files($path))
+            ->map(fn (string $file) => ['name' => basename($file), 'size_bytes' => $storage->size($file)])
+            ->sortBy('name')
+            ->values()
+            ->all();
+    }
 
-        if ($this->option('create-schema')) {
-            $this->createSchema();
-        }
+    private function headersAreValid(AthenaFiles $athenaFiles, ?string $disk, string $path, array $described): bool
+    {
+        $valid = true;
 
-        if (! is_dir($path)) {
-            $this->error('Path not found: '.$path);
-
-            return;
-        }
-
-        $this->info('Scanning folder: '.$path);
-        $files = collect(File::files($path))
-            ->filter(fn ($f) => str_ends_with(strtolower($f->getFilename()), '.csv'))
-            ->keyBy(fn ($f) => strtoupper(str_replace('.csv', '', $f->getFilename())));
-
-        $conn = DB::connection('omop');
-
-        $targets = $tableFilter ? [$tableFilter] : $this->vocabFiles;
-
-        foreach ($targets as $tableName) {
-            if (! $files->has($tableName)) {
-                $this->warn('Skipping '.$tableName.': file not found in directory');
-
+        foreach ($described as $file) {
+            if ($file['table'] === null) {
                 continue;
             }
 
-            $file = $files->get($tableName)->getPathname();
-            $table = strtolower($tableName);
+            $header = $disk === null
+                ? $this->localHeader($path.'/'.$file['name'])
+                : (string) strtok($athenaFiles->forDisk($disk)->read($path.'/'.$file['name'], 0, min(self::HEADER_BYTES, $file['size_bytes'])), "\n");
 
-            $this->info('Importing '.$tableName.' from '.$file.' to '.'omop.'.$table);
-            if ($shouldTruncate) {
-                $conn->table($table)->truncate();
-                $this->line('   - truncated existing data');
+            $problem = $athenaFiles->headerProblem($file['name'], $file['table'], $header);
+            if ($problem !== null) {
+                $this->error($problem);
+                $valid = false;
             }
-
-            if ($useBulk) {
-                if ($shouldClean) {
-                    $tmpFile = $this->cleanFile($file);
-                }
-                $this->bulkLoad($conn, $table, $tmpFile ? $tmpFile : $file);
-                if ($shouldClean && $tmpFile && file_exists($tmpFile)) {
-                    unlink($tmpFile);
-                }
-            } else {
-                $this->streamLoad($conn, $table, $file);
-            }
-
-            $this->newLine();
         }
 
-        $this->info('OMOP vocabulary import completed');
+        return $valid;
     }
 
-    protected function bulkLoad($conn, string $table, string $file): void
+    private function localHeader(string $file): string
     {
-        // This is a massive drain on memory and performance for large files
-        // configure system for large imports.
-        $conn->disableQueryLog();
-        // Big imports need lots of memory. Some hosts won't let us raise the limit,
-        // so if that happens just warn and keep going.
-        if (@ini_set('memory_limit', '8G') === false) {
-            $this->warn('   - Could not raise memory_limit to 8G (host restriction); using '.ini_get('memory_limit'));
-        }
-        gc_enable();
-
-        // Try to tune the session for a large import. Some database users (e.g. on
-        // Cloud SQL) aren't allowed to change these, so skip any that get rejected
-        // instead of stopping the whole import.
-        foreach ([
-            "SET sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE'",
-            'SET SESSION max_error_count = 1000',
-        ] as $tuning) {
-            try {
-                $conn->getPdo()->exec($tuning);
-            } catch (\PDOException $e) {
-                $this->warn('   - Skipped session tuning "'.$tuning.'": '.$e->getMessage());
-            }
-        }
-
-        $file = addslashes($file);
-
-        // Athena files are plain tab-separated, but some concept names contain a
-        // literal " character. If we tell MySQL that " wraps a field, it reads past
-        // tabs and line breaks looking for a matching " and quietly loses whole
-        // chunks of rows. So we don't treat " (or \) as anything special here —
-        // every character is read as-is, and only tabs and line breaks split the data.
-        $sql = <<<SQL
-LOAD DATA LOCAL INFILE '$file'
-INTO TABLE `$table`
-FIELDS TERMINATED BY '\t' ESCAPED BY ''
-LINES TERMINATED BY '\n'
-IGNORE 1 LINES;
-SQL;
-
-        $start = microtime(true);
-        $conn->getPdo()->exec($sql);
-        $warnCount = $conn->getPdo()->query('SHOW COUNT(*) WARNINGS')->fetchColumn();
-        if ($warnCount > 0) {
-            $this->warn("   - Completed with $warnCount warnings");
-            // Show the first few warnings so problems are easy to spot. This has to
-            // run before anything else on the connection or the warnings get cleared.
-            $warnings = $conn->getPdo()->query('SHOW WARNINGS')->fetchAll(\PDO::FETCH_ASSOC);
-            foreach (array_slice($warnings, 0, 20) as $w) {
-                $this->line("     · {$w['Level']} [{$w['Code']}] {$w['Message']}");
-            }
-        }
-        $elapsed = round(microtime(true) - $start, 2);
-
-        $count = $conn->table($table)->count();
-        $this->info('   - Imported '.number_format($count, 0, '', ',').' records in '.$elapsed.' seconds (bulk)');
-    }
-
-    protected function streamLoad($conn, string $table, string $file): void
-    {
-        // This is a massive drain on memory and performance for large files
-        // configure system for large imports.
-        $conn->disableQueryLog();
-        ini_set('memory_limit', '2G');
-        gc_enable();
-
         $handle = fopen($file, 'r');
-        if (! $handle) {
-            $this->error('Unable to open file: '.$file);
-
-            return;
-        }
-
-        // Same reason as bulkLoad(): don't treat " as a field wrapper, or names
-        // containing a " get misread, rows end up the wrong length, and the check
-        // below quietly skips them. Passing "\0" turns that behaviour off.
-        $headers = fgetcsv($handle, 0, "\t", "\0", "\0");
-        $batch = [];
-        $inserted = 0;
-        $batchSize = 5000;
-
-        while (($row = fgetcsv($handle, 0, "\t", "\0", "\0")) !== false) {
-            if (count($row) !== count($headers)) {
-                // Skipping malformed line
-                continue;
-            }
-
-            $batch[] = array_combine($headers, $row);
-
-            if (count($batch) >= $batchSize) {
-                $conn->table($table)->insert($batch);
-                $inserted += count($batch);
-                $this->output->write("\r".'   - Imported '.number_format($inserted, 0, '', ',').' records so far...');
-                unset($batch);
-                $batch = [];
-                gc_collect_cycles();
-            }
-        }
-
-        if ($batch) {
-            $conn->table($table)->insert($batch);
-            $inserted += count($batch);
-            $this->output->write("\r".'   - Imported '.number_format($inserted, 0, '', ',').' records so far...');
-        }
-
+        $header = (string) fgets($handle);
         fclose($handle);
-        $this->output->write("\r".'   - Imported '.number_format($inserted, 0, '', ',').' records');
+
+        return $header;
     }
 
-    protected function cleanFile(string $file): string
+    private function report(OmopVocabularyVersion $version): int
     {
-        $physicalTmp = tempnam(sys_get_temp_dir(), 'omop_');
-        $out = fopen($physicalTmp, 'w');
-        $in = fopen($file, 'r');
+        if ($version->getState() === OmopVocabularyVersion::STATUS_READY) {
+            $this->info("Version {$version->id} is ready.");
+            $this->line("   Check it with: php artisan app:omop-vocabulary-list {$version->id}");
+            $this->line("   Then make it live with: php artisan app:omop-vocabulary-activate {$version->id}");
 
-        if (! $in || ! $out) {
-            throw new \RuntimeException('Cannot open files');
+            return self::SUCCESS;
         }
 
-        $rowNum = 0;
-        $expectedCols = null;
-        $delimiter = "\t";
+        if (in_array($version->getState(), [OmopVocabularyVersion::STATUS_QUEUED, ...OmopVocabularyVersion::IMPORT_STAGES], true)) {
+            $this->info("Version {$version->id} is {$version->getState()} on the vocabulary queue.");
+            $this->line("   Follow it with: php artisan app:omop-vocabulary-list {$version->id} --watch");
 
-        while (($raw = fgets($in)) !== false) {
-            $line = trim($raw, "\r\n");
-
-            if ($line === '') {
-                continue;
-            }
-
-            // --- 1. Strip outer wrapping quotes if the whole line is quoted ---
-            if ($line[0] === '"' && substr($line, -1) === '"') {
-                $line = substr($line, 1, -1);
-            }
-
-            // --- 2. Collapse doubled quotes into single quotes ---
-            $line = str_replace('""', '"', $line);
-
-            // --- 3. Now safely split on tabs ---
-            $fields = explode("\t", $line);
-            $fields = array_map('trim', $fields);
-
-            if ($expectedCols === null) {
-                $expectedCols = count($fields);
-            } elseif (count($fields) !== $expectedCols) {
-                // pad/trim
-                $diff = $expectedCols - count($fields);
-                $fields = $diff > 0
-                    ? array_pad($fields, $expectedCols, '')
-                    : array_slice($fields, 0, $expectedCols);
-            }
-
-            fwrite($out, implode("\t", $fields).PHP_EOL);
-            $this->output->write("\r".'    - Cleaned '.number_format($rowNum, 0, '', ',').' lines');
-            $rowNum++;
+            return self::SUCCESS;
         }
 
-        fclose($in);
-        fclose($out);
+        $this->error("Version {$version->id} is {$version->getState()}: {$version->error}");
+        $this->line("   Resume it with: php artisan app:omop-vocabulary-resume {$version->id}");
 
-        $this->output->write("\r".'    - Finished cleaning '.number_format($rowNum, 0, '', ',')." lines > {$physicalTmp}");
-
-        return $physicalTmp;
-    }
-
-    protected function createSchema()
-    {
-        $this->info('Creating OMOP tables...');
-
-        $schema = Schema::connection('omop');
-
-        if (! $schema->hasTable('vocabulary')) {
-            $this->info("Creating 'vocabulary' table...");
-            $schema->create('vocabulary', function (Blueprint $table) {
-                $table->string('vocabulary_id', 128);
-                $table->string('vocabulary_name', 255);
-                $table->string('vocabulary_reference', 255)->nullable();
-                $table->string('vocabulary_version', 255)->nullable();
-                $table->string('vocabulary_concept_id', 50);
-
-                $table->index('vocabulary_id');
-                $table->index('vocabulary_concept_id');
-                $table->index('vocabulary_name');
-            });
-        }
-
-        // domain
-        if (! $schema->hasTable('domain')) {
-            $this->info("Creating 'domain' table...");
-            $schema->create('domain', function (Blueprint $table) {
-                $table->string('domain_id', 50);
-                $table->string('domain_name', 255);
-                $table->string('domain_concept_id', 50)->nullable();
-
-                $table->index('domain_id');
-                $table->index('domain_concept_id');
-                $table->index('domain_name');
-            });
-        }
-
-        // concept_class
-        if (! $schema->hasTable('concept_class')) {
-            $this->info("Creating 'concept_class' table...");
-            $schema->create('concept_class', function (Blueprint $table) {
-                $table->string('concept_class_id', 50);
-                $table->string('concept_class_name', 255);
-                $table->bigInteger('concept_class_concept_id')->nullable();
-
-                $table->index('concept_class_id');
-                $table->index('concept_class_concept_id');
-            });
-        }
-
-        // relationship
-        if (! $schema->hasTable('relationship')) {
-            $this->info("Creating 'relationship' table...");
-            $schema->create('relationship', function (Blueprint $table) {
-                $table->string('relationship_id', 50)->nullable();
-                $table->string('relationship_name', 255);
-                $table->integer('is_hierarchical')->default(0);
-                $table->integer('defines_ancestry')->default(0);
-                $table->string('reverse_relationship_id', 50)->nullable();
-                $table->bigInteger('relationship_concept_id')->nullable();
-
-                $table->index('relationship_id');
-                $table->index('relationship_concept_id');
-                $table->index('relationship_name');
-                $table->index('reverse_relationship_id');
-            });
-        }
-
-        // concept
-        if (! $schema->hasTable('concept')) {
-            $this->info("Creating 'concept' table...");
-            $schema->create('concept', function (Blueprint $table) {
-                $table->unsignedBigInteger('concept_id');
-                $table->string('concept_name', 255);
-                $table->string('domain_id', 50);
-                $table->string('vocabulary_id', 50);
-                $table->string('concept_class_id');
-                $table->string('standard_concept', 1)->nullable();
-                $table->string('concept_code', 50);
-                $table->string('valid_start_date', 10);
-                $table->string('valid_end_date', 10);
-                $table->char('invalid_reason', 1)->nullable();
-
-                $table->index('domain_id');
-                $table->index('concept_class_id');
-                $table->index('vocabulary_id');
-                $table->index('concept_code');
-            });
-        }
-
-        // concept_relationship
-        if (! $schema->hasTable('concept_relationship')) {
-            $this->info("Creating 'concept_relationship' table...");
-            $schema->create('concept_relationship', function (Blueprint $table) {
-                $table->unsignedBigInteger('concept_id_1');
-                $table->unsignedBigInteger('concept_id_2');
-                $table->string('relationship_id', 50);
-                $table->date('valid_start_date')->nullable();
-                $table->date('valid_end_date')->nullable();
-                $table->string('invalid_reason', 50)->nullable();
-
-                $table->index('concept_id_1');
-                $table->index('concept_id_2');
-                $table->index('relationship_id');
-            });
-        }
-
-        // concept_synonym
-        if (! $schema->hasTable('concept_synonym')) {
-            $this->info("Creating 'concept_synonym' table...");
-            $schema->create('concept_synonym', function (Blueprint $table) {
-                $table->unsignedBigInteger('concept_id');
-                $table->string('concept_synonym_name', 255);
-                $table->unsignedBigInteger('language_concept_id');
-
-                $table->index('concept_id');
-                $table->index('language_concept_id');
-            });
-        }
-
-        // concept_ancestor
-        if (! $schema->hasTable('concept_ancestor')) {
-            $this->info("Creating 'concept_ancestor' table...");
-            $schema->create('concept_ancestor', function (Blueprint $table) {
-                $table->unsignedBigInteger('ancestor_concept_id');
-                $table->unsignedBigInteger('descendant_concept_id');
-                $table->integer('min_levels_of_separation')->default(0);
-                $table->integer('max_levels_of_separation')->default(0);
-
-                $table->index('descendant_concept_id');
-                $table->index('ancestor_concept_id');
-            });
-        }
-
-        // drug_strength
-        if (! $schema->hasTable('drug_strength')) {
-            $this->info("Creating 'drug_strength' table...");
-            $schema->create('drug_strength', function (Blueprint $table) {
-                $table->unsignedBigInteger('drug_concept_id');
-                $table->unsignedBigInteger('ingredient_concept_id');
-                $table->decimal('amount_value', 10, 4)->nullable();
-                $table->string('amount_unit_concept_id', 50)->nullable();
-                $table->decimal('numerator_value', 10, 4)->nullable();
-                $table->string('numerator_unit_concept_id', 50)->nullable();
-                $table->decimal('denominator_value', 10, 4)->nullable();
-
-                $table->index('drug_concept_id');
-                $table->index('ingredient_concept_id');
-            });
-        }
-
-        $this->info('OMOP vocabulary tables created successfully.');
+        return self::FAILURE;
     }
 }

@@ -13,6 +13,16 @@ return [
         'active',
         'rejected',
         'suspended',
+        'uploading',
+        'queued',
+        'planning',
+        'loading',
+        'indexing',
+        'finalising',
+        'ready',
+        'activating',
+        'archived',
+        'failed',
     ],
 
     /*
