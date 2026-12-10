@@ -272,6 +272,37 @@ class CollectionTaskHistoryControllerTest extends TestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function it_reports_a_task_the_api_failed_before_any_host_claimed_it_as_blocked()
+    {
+        $now = Carbon::now();
+
+        // Failed at submission, e.g. the collection lacks a table the query needs.
+        $blocked = $this->task(['completed_at' => $now, 'failed_at' => $now, 'attempts' => 0]);
+
+        $failedByHost = $this->task([
+            'attempted_at' => $now,
+            'completed_at' => $now,
+            'failed_at' => $now,
+            'attempts' => 3,
+        ]);
+
+        $response = $this->actingAsJwt($this->adminUser)->getJson($this->url());
+
+        $response->assertOk();
+        $statuses = array_column($response->json('data.tasks.data'), 'status', 'pid');
+        $this->assertSame('blocked', $statuses[(string) $blocked->pid]);
+        $this->assertSame('failed', $statuses[(string) $failedByHost->pid]);
+        $this->assertSame(1, $response->json('data.summary.blocked'));
+        $this->assertSame(1, $response->json('data.summary.failed'));
+
+        $filtered = $this->actingAsJwt($this->adminUser)->getJson($this->url(['status' => 'blocked']));
+
+        $filtered->assertOk();
+        $this->assertSame(1, $filtered->json('data.tasks.total'));
+        $this->assertSame((string) $blocked->pid, $filtered->json('data.tasks.data.0.pid'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function it_handles_a_run_that_never_reported_a_status_or_duration()
     {
         $now = Carbon::now();

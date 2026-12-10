@@ -20,7 +20,7 @@ class CollectionTaskHistoryService
 {
     public const DEFAULT_WINDOW = '1d';
 
-    public const STATUSES = ['succeeded', 'failed', 'in_flight', 'pending'];
+    public const STATUSES = ['succeeded', 'failed', 'blocked', 'in_flight', 'pending'];
 
     /**
      * @return array{from: Carbon, to: Carbon}
@@ -175,6 +175,7 @@ class CollectionTaskHistoryService
     private function taskStatus(Task $task): string
     {
         return match (true) {
+            $task->failed_at !== null && (int) $task->attempts === 0 => 'blocked',
             $task->failed_at !== null => 'failed',
             $task->completed_at !== null => 'succeeded',
             $task->attempted_at !== null => 'in_flight',
@@ -185,7 +186,8 @@ class CollectionTaskHistoryService
     private function statusPredicate(string $status, string $prefix): string
     {
         return match ($status) {
-            'failed' => "{$prefix}failed_at IS NOT NULL",
+            'failed' => "{$prefix}failed_at IS NOT NULL AND {$prefix}attempts > 0",
+            'blocked' => "{$prefix}failed_at IS NOT NULL AND {$prefix}attempts = 0",
             'succeeded' => "{$prefix}failed_at IS NULL AND {$prefix}completed_at IS NOT NULL",
             'in_flight' => "{$prefix}failed_at IS NULL AND {$prefix}completed_at IS NULL AND {$prefix}attempted_at IS NOT NULL",
             default => "{$prefix}failed_at IS NULL AND {$prefix}completed_at IS NULL AND {$prefix}attempted_at IS NULL",
