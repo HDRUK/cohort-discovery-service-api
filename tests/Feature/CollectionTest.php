@@ -1295,7 +1295,7 @@ class CollectionTest extends TestCase
 
 
 
-    public function test_store_by_custodian_persists_location_and_death_flags(): void
+    public function test_store_by_custodian_persists_location_death_and_specimen_flags(): void
     {
         $custodian = Custodian::factory()->create();
         $host = CollectionHost::factory()->create([
@@ -1311,16 +1311,19 @@ class CollectionTest extends TestCase
                 'host_id' => $host->id,
                 'location_enabled' => true,
                 'death_enabled' => true,
+                'specimen_enabled' => true,
             ]);
 
         $response->assertStatus(201);
         $response->assertJsonPath('data.location_enabled', true);
         $response->assertJsonPath('data.death_enabled', true);
+        $response->assertJsonPath('data.specimen_enabled', true);
 
         $this->assertDatabaseHas('collections', [
             'id' => $response->json('data.id'),
             'location_enabled' => true,
             'death_enabled' => true,
+            'specimen_enabled' => true,
         ]);
     }
 
@@ -1346,7 +1349,7 @@ class CollectionTest extends TestCase
             ->assertStatus(422);
     }
 
-    public function test_store_by_custodian_defaults_location_and_death_flags_to_false(): void
+    public function test_store_by_custodian_defaults_location_death_and_specimen_flags_to_false(): void
     {
         $custodian = Custodian::factory()->create();
         $host = CollectionHost::factory()->create([
@@ -1368,10 +1371,11 @@ class CollectionTest extends TestCase
             'id' => $response->json('data.id'),
             'location_enabled' => false,
             'death_enabled' => false,
+            'specimen_enabled' => false,
         ]);
     }
 
-    public function test_it_can_update_location_and_death_flags(): void
+    public function test_it_can_update_location_death_and_specimen_flags(): void
     {
         $custodian = Custodian::factory()->create();
         $host = CollectionHost::factory()->create([
@@ -1381,6 +1385,7 @@ class CollectionTest extends TestCase
             'custodian_id' => $custodian->id,
             'location_enabled' => false,
             'death_enabled' => false,
+            'specimen_enabled' => false,
         ]);
 
         $response = $this->actingAsJwt($this->user, [])
@@ -1388,16 +1393,19 @@ class CollectionTest extends TestCase
                 'host_id' => $host->id,
                 'location_enabled' => true,
                 'death_enabled' => true,
+                'specimen_enabled' => true,
             ]);
 
         $response->assertStatus(200);
         $response->assertJsonPath('data.location_enabled', true);
         $response->assertJsonPath('data.death_enabled', true);
+        $response->assertJsonPath('data.specimen_enabled', true);
 
         $this->assertDatabaseHas('collections', [
             'id' => $collection->id,
             'location_enabled' => true,
             'death_enabled' => true,
+            'specimen_enabled' => true,
         ]);
     }
 

@@ -2,7 +2,7 @@
 
 Some behaviour depends on the collection a query runs against, not on who is asking. For example, the query builder limits rules to what BUNNY v1 can run, which only matters for collections whose BUNNY is v1. Model these as **collection capabilities**, not as feature flags.
 
-This is a design for when one is needed. Only `location_enabled` and `death_enabled` exist today.
+This is a design for when one is needed. Only `location_enabled`, `death_enabled` and `specimen_enabled` exist today.
 
 ## The model
 
@@ -12,6 +12,8 @@ This is a design for when one is needed. Only `location_enabled` and `death_enab
 - The **collection capability** is a fact about what one collection can do.
 
 Location already works this way. `QuerySubmissionService::handle` fails a location query's task on a collection unless the user has `query-builder-use-location` **and** the collection has `location_enabled`. The query's other collections still run.
+
+Specimen is a capability with no feature flag. Specimen concepts were already selectable in the query builder before `specimen_enabled` existed, so a flag would only hide something users already had. A specimen query's task fails on any collection without `specimen_enabled`, with the reason "Specimen data not yet available". Without this, a BUNNY older than 1.7.0 rejects the query, never reports back, and the task fails after three attempts with no reason shown. A newer BUNNY with `OMOP_SPECIMEN_ENABLED` off runs the query without the specimen table, so the count is silently too low.
 
 ## Why not a feature flag scoped to collections
 
@@ -27,7 +29,7 @@ Pennant could store `Feature::for($collection)` rows, and `FeatureResolver` coul
 
 ## Storing a capability
 
-- **One capability:** use a boolean or string column on `collections`, as `location_enabled` and `death_enabled` are.
+- **One capability:** use a boolean or string column on `collections`, as `location_enabled`, `death_enabled` and `specimen_enabled` are.
 - **Several capabilities, some set automatically:** use a `collection_capabilities` table with these columns:
 
 | Column | Holds |

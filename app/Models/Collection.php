@@ -114,6 +114,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         'is_synthetic',
         'location_enabled',
         'death_enabled',
+        'specimen_enabled',
     ];
 
     protected $casts = [
@@ -125,6 +126,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         'is_synthetic' => 'boolean',
         'location_enabled' => 'boolean',
         'death_enabled' => 'boolean',
+        'specimen_enabled' => 'boolean',
     ];
 
     protected static array $searchableColumns = [
@@ -197,6 +199,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
                 'is_synthetic' => 'sometimes|boolean',
                 'location_enabled' => 'sometimes|boolean',
                 'death_enabled' => 'sometimes|boolean',
+                'specimen_enabled' => 'sometimes|boolean',
             ],
             'update' => [
                 'id' => 'required|integer|exists:collections,id',
@@ -212,6 +215,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
                 'is_synthetic' => 'sometimes|boolean',
                 'location_enabled' => 'sometimes|boolean',
                 'death_enabled' => 'sometimes|boolean',
+                'specimen_enabled' => 'sometimes|boolean',
             ],
             'destroy' => [
                 'id' => 'required|integer|exists:collections,id',

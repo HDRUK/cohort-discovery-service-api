@@ -12,12 +12,14 @@ enum MissingDataTable: string
 {
     case Location = 'Location';
     case Death = 'Death';
+    case Specimen = 'Specimen';
 
     public function reason(): string
     {
         return match ($this) {
             self::Location => 'Location data not yet available',
             self::Death => 'Death-record data not yet available',
+            self::Specimen => 'Specimen data not yet available',
         };
     }
 }
