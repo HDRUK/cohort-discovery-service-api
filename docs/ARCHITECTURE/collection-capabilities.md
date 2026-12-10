@@ -45,6 +45,13 @@ How the sources work together:
 - Ingestion only writes `metadata` rows, so it never overwrites an admin's correction.
 - If a capability is unknown, assume the most restricted behaviour.
 
+## Blocked tasks and collection health
+
+A task failed at submission (missing table, or the backlog limit) still gets a `Result`, but no BUNNY ever claims it, so its `attempts` stays 0. The admin collection list's `last_successful_query` and `last_query` only look at A-type tasks with `attempts > 0`, so they describe what the BUNNY actually did:
+
+- `last_successful_query`: the newest task a BUNNY answered.
+- `last_query`: the newest finished task a BUNNY claimed, whether it succeeded or failed. The web app's Cohort health check warns when this one failed.
+
 ## Setting capabilities automatically
 
 A capability can only be derived from what BUNNY sends:

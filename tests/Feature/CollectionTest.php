@@ -10,6 +10,7 @@ use App\Models\CollectionHost;
 use App\Models\CollectionHostHasCollection;
 use App\Models\CustodianHasUser;
 use App\Models\Custodian;
+use App\Models\Result;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\UserHasWorkgroup;
@@ -618,6 +619,31 @@ class CollectionTest extends TestCase
             ->getJson(self::BASE_ADMIN_URL);
 
         $response->assertStatus(403);
+    }
+
+    public function test_admin_collection_list_reports_bunny_failures_and_ignores_blocked_tasks(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create(['custodian_id' => $custodian->id]);
+
+        $answered = $this->makeATask($collection, 1, Carbon::now()->subHours(3));
+        $this->makeResult($answered, 'ok');
+
+        $failedByBunny = $this->makeATask($collection, 3, Carbon::now()->subHours(2), failed: true);
+
+        // Blocked by the API before any BUNNY claimed it, e.g. a missing table.
+        $blocked = $this->makeATask($collection, 0, Carbon::now()->subHour(), failed: true);
+        $this->makeResult($blocked, 'missing');
+
+        $response = $this->actingAsJwt($this->user, [])
+            ->getJson(self::BASE_ADMIN_URL);
+
+        $response->assertStatus(200);
+        $row = collect($response->json('data.data'))->firstWhere('id', $collection->id);
+
+        $this->assertSame((string) $answered->pid, $row['last_successful_query']['pid']);
+        $this->assertSame((string) $failedByBunny->pid, $row['last_query']['pid']);
+        $this->assertNotNull($row['last_query']['failed_at']);
     }
 
     public function test_admin_collection_list_hides_host_credentials(): void
@@ -1439,6 +1465,25 @@ class CollectionTest extends TestCase
             'location_enabled' => false,
             'death_enabled' => false,
         ]);
+    }
+
+    private function makeATask(Collection $collection, int $attempts, Carbon $at, bool $failed = false): Task
+    {
+        return Task::factory()->create([
+            'collection_id' => $collection->id,
+            'task_type' => TaskType::A,
+            'attempts' => $attempts,
+            'created_at' => $at,
+            'completed_at' => $at,
+            'failed_at' => $failed ? $at : null,
+        ]);
+    }
+
+    private function makeResult(Task $task, string $status): void
+    {
+        $result = new Result(['task_id' => $task->id, 'count' => 0, 'status' => $status]);
+        $result->pid = (string) Str::uuid();
+        $result->save();
     }
 
     private function makeCollectionWithState(array $attrs, string $state): Collection

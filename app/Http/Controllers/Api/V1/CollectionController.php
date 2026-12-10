@@ -1198,7 +1198,8 @@ class CollectionController extends Controller
                 'latestSuccessfulConceptResultFile',
                 'workgroups',
                 'latestMetadata',
-                'lastSuccessfulQuery'
+                'lastSuccessfulQuery',
+                'lastQuery',
             ])
             ->when($request->filled('state'), function ($q) use ($request) {
                 $state = strtolower($request->state);

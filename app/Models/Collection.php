@@ -328,8 +328,22 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         return $this->hasOne(Task::class)->ofMany(
             ['created_at' => 'max', 'id' => 'max'],
             function (Builder $q) {
+                // Tasks blocked by the API (e.g. a missing table) also get a result, but no BUNNY ever claimed them.
                 $q->where('task_type', TaskType::A)
+                  ->where('attempts', '>', 0)
                   ->whereHas('result');
+            }
+        );
+    }
+
+    public function lastQuery(): HasOne
+    {
+        return $this->hasOne(Task::class)->ofMany(
+            ['created_at' => 'max', 'id' => 'max'],
+            function (Builder $q) {
+                $q->where('task_type', TaskType::A)
+                  ->where('attempts', '>', 0)
+                  ->whereNotNull('completed_at');
             }
         );
     }
