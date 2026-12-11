@@ -2,13 +2,16 @@
 
 namespace Tests\Feature\Api\V1;
 
+use App\Enums\MissingDataTable;
 use App\Enums\TaskType;
+use App\Jobs\TaskCleanupJob;
 use App\Models\Collection;
 use App\Models\CustodianHasUser;
 use App\Models\Query;
 use App\Models\Task;
 use App\Models\TaskRun;
 use App\Models\User;
+use App\Services\Submitters\TaskFailureRecorder;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -269,6 +272,50 @@ class CollectionTaskHistoryControllerTest extends TestCase
         $statuses = array_column($response->json('data.tasks.data'), 'status');
         sort($statuses);
         $this->assertSame(['failed', 'in_flight', 'pending', 'succeeded'], $statuses);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function it_reports_a_task_the_api_failed_before_any_host_claimed_it_as_blocked()
+    {
+        $now = Carbon::now();
+
+        $blocked = $this->task();
+        app(TaskFailureRecorder::class)->failWithReasons($blocked, [MissingDataTable::Specimen->reason()]);
+
+        // An offline host never claims its task, so it times out with no attempts, like a blocked one.
+        $timedOut = $this->task(['created_at' => $now->copy()->subHour()]);
+        (new TaskCleanupJob())->handle();
+
+        $failedByHost = $this->task([
+            'attempted_at' => $now,
+            'completed_at' => $now,
+            'failed_at' => $now,
+            'attempts' => 3,
+        ]);
+
+        $response = $this->actingAsJwt($this->adminUser)->getJson($this->url());
+
+        $response->assertOk();
+        $statuses = array_column($response->json('data.tasks.data'), 'status', 'pid');
+        $this->assertSame('blocked', $statuses[(string) $blocked->pid]);
+        $this->assertSame('failed', $statuses[(string) $timedOut->pid]);
+        $this->assertSame('failed', $statuses[(string) $failedByHost->pid]);
+        $this->assertSame(1, $response->json('data.summary.blocked'));
+        $this->assertSame(2, $response->json('data.summary.failed'));
+
+        $blockedOnly = $this->actingAsJwt($this->adminUser)->getJson($this->url(['status' => 'blocked']));
+
+        $blockedOnly->assertOk();
+        $this->assertSame(1, $blockedOnly->json('data.tasks.total'));
+        $this->assertSame((string) $blocked->pid, $blockedOnly->json('data.tasks.data.0.pid'));
+
+        $failedOnly = $this->actingAsJwt($this->adminUser)->getJson($this->url(['status' => 'failed']));
+
+        $failedOnly->assertOk();
+        $this->assertEqualsCanonicalizing(
+            [(string) $timedOut->pid, (string) $failedByHost->pid],
+            array_column($failedOnly->json('data.tasks.data'), 'pid')
+        );
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

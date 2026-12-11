@@ -114,6 +114,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         'is_synthetic',
         'location_enabled',
         'death_enabled',
+        'specimen_enabled',
     ];
 
     protected $casts = [
@@ -125,6 +126,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         'is_synthetic' => 'boolean',
         'location_enabled' => 'boolean',
         'death_enabled' => 'boolean',
+        'specimen_enabled' => 'boolean',
     ];
 
     protected static array $searchableColumns = [
@@ -197,6 +199,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
                 'is_synthetic' => 'sometimes|boolean',
                 'location_enabled' => 'sometimes|boolean',
                 'death_enabled' => 'sometimes|boolean',
+                'specimen_enabled' => 'sometimes|boolean',
             ],
             'update' => [
                 'id' => 'required|integer|exists:collections,id',
@@ -212,6 +215,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
                 'is_synthetic' => 'sometimes|boolean',
                 'location_enabled' => 'sometimes|boolean',
                 'death_enabled' => 'sometimes|boolean',
+                'specimen_enabled' => 'sometimes|boolean',
             ],
             'destroy' => [
                 'id' => 'required|integer|exists:collections,id',
@@ -324,8 +328,22 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         return $this->hasOne(Task::class)->ofMany(
             ['created_at' => 'max', 'id' => 'max'],
             function (Builder $q) {
+                // Tasks blocked by the API (e.g. a missing table) also get a result, but no BUNNY ever ran them.
                 $q->where('task_type', TaskType::A)
+                  ->whereDoesntHave('runs', fn (Builder $r) => $r->where('worker_id', TaskRun::SYSTEM_WORKER_ID))
                   ->whereHas('result');
+            }
+        );
+    }
+
+    public function lastQuery(): HasOne
+    {
+        return $this->hasOne(Task::class)->ofMany(
+            ['created_at' => 'max', 'id' => 'max'],
+            function (Builder $q) {
+                $q->where('task_type', TaskType::A)
+                  ->whereDoesntHave('runs', fn (Builder $r) => $r->where('worker_id', TaskRun::SYSTEM_WORKER_ID))
+                  ->whereNotNull('completed_at');
             }
         );
     }

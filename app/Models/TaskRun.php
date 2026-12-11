@@ -26,6 +26,9 @@ use Illuminate\Database\Eloquent\Model;
  */
 class TaskRun extends Model
 {
+    /** Worker id of the runs the API records when it fails a task itself, before any BUNNY sees it. */
+    public const SYSTEM_WORKER_ID = 'system';
+
     protected $fillable = [
         'task_id',
         'attempt',

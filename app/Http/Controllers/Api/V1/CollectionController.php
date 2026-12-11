@@ -809,6 +809,7 @@ class CollectionController extends Controller
                 'is_synthetic' => ['sometimes', 'boolean'],
                 'location_enabled' => ['sometimes', 'boolean'],
                 'death_enabled' => ['sometimes', 'boolean'],
+                'specimen_enabled' => ['sometimes', 'boolean'],
             ]);
         } catch (ValidationException $e) {
             return $this->ValidationErrorResponse($e->errors());
@@ -825,6 +826,7 @@ class CollectionController extends Controller
                 'is_synthetic' => $validated['is_synthetic'] ?? false,
                 'location_enabled' => $validated['location_enabled'] ?? false,
                 'death_enabled' => $validated['death_enabled'] ?? false,
+                'specimen_enabled' => $validated['specimen_enabled'] ?? false,
             ]);
 
             CollectionHostHasCollection::create([
@@ -1196,7 +1198,8 @@ class CollectionController extends Controller
                 'latestSuccessfulConceptResultFile',
                 'workgroups',
                 'latestMetadata',
-                'lastSuccessfulQuery'
+                'lastSuccessfulQuery',
+                'lastQuery',
             ])
             ->when($request->filled('state'), function ($q) use ($request) {
                 $state = strtolower($request->state);

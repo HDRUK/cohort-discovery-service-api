@@ -71,7 +71,7 @@ class QuerySubmissionService
                     ->when(! empty($data['collection_filter']), function ($q) use ($data) {
                         $q->whereIn('pid', $data['collection_filter']);
                     })
-                    ->select(['id', 'pid', 'name', 'type', 'location_enabled', 'death_enabled'])
+                    ->select(['id', 'pid', 'name', 'type', 'location_enabled', 'death_enabled', 'specimen_enabled'])
                     ->get();
 
                 $pendingCounts = $this->backlogLimiter->pendingCountsFor($collections->pluck('id'));
@@ -83,6 +83,7 @@ class QuerySubmissionService
                     || $this->inspector->usesDemographicLocation($data['definition']);
                 $usesDeath = in_array(MissingDataTable::Death->value, $categories, true)
                     || $this->inspector->usesDemographicDeath($data['definition']);
+                $usesSpecimen = in_array(MissingDataTable::Specimen->value, $categories, true);
                 $locationFeatureOn = $this->featureResolver->active('query-builder-use-location', $user);
                 $deathFeatureOn = $this->featureResolver->active('query-builder-use-death', $user);
 
@@ -92,6 +93,7 @@ class QuerySubmissionService
                     $data,
                     $usesLocation,
                     $usesDeath,
+                    $usesSpecimen,
                     $locationFeatureOn,
                     $deathFeatureOn,
                     $pendingCounts
@@ -126,6 +128,9 @@ class QuerySubmissionService
                     }
                     if ($usesDeath && (! $deathFeatureOn || ! $collection->death_enabled)) {
                         $reasons[] = MissingDataTable::Death->reason();
+                    }
+                    if ($usesSpecimen && ! $collection->specimen_enabled) {
+                        $reasons[] = MissingDataTable::Specimen->reason();
                     }
                     if (! empty($reasons)) {
                         $this->taskFailureRecorder->failWithReasons($task, $reasons);

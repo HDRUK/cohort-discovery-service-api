@@ -71,6 +71,27 @@ class QueryBlockingTest extends TestCase
         );
     }
 
+    public function test_specimen_query_fails_only_collections_missing_specimen_without_a_feature_flag(): void
+    {
+        $enabled = $this->makeCollection(['specimen_enabled' => true]);
+        $disabled = $this->makeCollection(['specimen_enabled' => false]);
+
+        $this->submit($this->leaf('Specimen'), [$enabled, $disabled]);
+
+        $enabledTask = Task::where('collection_id', $enabled->id)->first();
+        $disabledTask = Task::where('collection_id', $disabled->id)->first();
+
+        $this->assertNull($enabledTask->failed_at);
+        $this->assertDatabaseMissing('results', ['task_id' => $enabledTask->id]);
+
+        $this->assertNotNull($disabledTask->failed_at);
+        $this->assertDatabaseHas('results', [
+            'task_id' => $disabledTask->id,
+            'status' => 'missing',
+            'message' => 'Specimen data not yet available',
+        ]);
+    }
+
     public function test_workgroup_override_enables_location_for_its_members_only(): void
     {
         Feature::deactivate('query-builder-use-location');
@@ -305,6 +326,7 @@ class QueryBlockingTest extends TestCase
         $collection = $this->makeCollection([
             'location_enabled' => false,
             'death_enabled' => false,
+            'specimen_enabled' => false,
         ]);
 
         $this->submit($this->leaf('Drug'), [$collection]);
