@@ -47,10 +47,14 @@ How the sources work together:
 
 ## Blocked tasks and collection health
 
-A task failed at submission (missing table, or the backlog limit) still gets a `Result`, but no BUNNY ever claims it, so its `attempts` stays 0. The admin collection list's `last_successful_query` and `last_query` only look at A-type tasks with `attempts > 0`, so they describe what the BUNNY actually did:
+A task failed at submission (missing table, or the backlog limit) goes through `TaskFailureRecorder`, which gives it a `Result` and a `TaskRun` with `worker_id = 'system'` (`TaskRun::SYSTEM_WORKER_ID`). No BUNNY ever sees it. The admin collection list's `last_successful_query` and `last_query` leave out A-type tasks with a system run, so they describe what the BUNNY actually did:
 
 - `last_successful_query`: the newest task a BUNNY answered.
-- `last_query`: the newest finished task a BUNNY claimed, whether it succeeded or failed. The web app's Cohort health check warns when this one failed.
+- `last_query`: the newest finished task, whether it succeeded or failed. The web app's Cohort health check warns when this one failed.
+
+The task history reports tasks with a system run as `blocked` instead of `failed`.
+
+`attempts = 0` is not enough to spot a blocked task. `TaskCleanupJob` times out tasks no BUNNY claimed (for example while it is offline), and those keep `attempts = 0` too. They are real failures, so they count as `failed` and can be the `last_query`.
 
 ## Setting capabilities automatically
 

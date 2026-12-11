@@ -328,9 +328,9 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         return $this->hasOne(Task::class)->ofMany(
             ['created_at' => 'max', 'id' => 'max'],
             function (Builder $q) {
-                // Tasks blocked by the API (e.g. a missing table) also get a result, but no BUNNY ever claimed them.
+                // Tasks blocked by the API (e.g. a missing table) also get a result, but no BUNNY ever ran them.
                 $q->where('task_type', TaskType::A)
-                  ->where('attempts', '>', 0)
+                  ->whereDoesntHave('runs', fn (Builder $r) => $r->where('worker_id', TaskRun::SYSTEM_WORKER_ID))
                   ->whereHas('result');
             }
         );
@@ -342,7 +342,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
             ['created_at' => 'max', 'id' => 'max'],
             function (Builder $q) {
                 $q->where('task_type', TaskType::A)
-                  ->where('attempts', '>', 0)
+                  ->whereDoesntHave('runs', fn (Builder $r) => $r->where('worker_id', TaskRun::SYSTEM_WORKER_ID))
                   ->whereNotNull('completed_at');
             }
         );

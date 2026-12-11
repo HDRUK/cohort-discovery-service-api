@@ -19,7 +19,10 @@ use App\Models\WorkgroupHasCollection;
 use App\Services\Collections\CollectionPollRecorder;
 use App\Services\QueryContext\QueryContextType;
 use App\Models\CollectionActivityLog;
+use App\Enums\MissingDataTable;
 use App\Enums\TaskType;
+use App\Jobs\TaskCleanupJob;
+use App\Services\Submitters\TaskFailureRecorder;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Tests\TestCase;
@@ -631,18 +634,48 @@ class CollectionTest extends TestCase
 
         $failedByBunny = $this->makeATask($collection, 3, Carbon::now()->subHours(2), failed: true);
 
-        // Blocked by the API before any BUNNY claimed it, e.g. a missing table.
-        $blocked = $this->makeATask($collection, 0, Carbon::now()->subHour(), failed: true);
-        $this->makeResult($blocked, 'missing');
+        $blocked = Task::factory()->create([
+            'collection_id' => $collection->id,
+            'task_type' => TaskType::A,
+            'created_at' => Carbon::now()->subHour(),
+        ]);
+        app(TaskFailureRecorder::class)->failWithReasons($blocked, [MissingDataTable::Specimen->reason()]);
 
         $response = $this->actingAsJwt($this->user, [])
-            ->getJson(self::BASE_ADMIN_URL);
+            ->getJson(self::BASE_ADMIN_URL.'?pid='.$collection->pid);
 
         $response->assertStatus(200);
         $row = collect($response->json('data.data'))->firstWhere('id', $collection->id);
 
         $this->assertSame((string) $answered->pid, $row['last_successful_query']['pid']);
         $this->assertSame((string) $failedByBunny->pid, $row['last_query']['pid']);
+        $this->assertNotNull($row['last_query']['failed_at']);
+    }
+
+    public function test_admin_collection_list_reports_a_timed_out_task_no_bunny_claimed_as_the_last_query(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create(['custodian_id' => $custodian->id]);
+
+        $answered = $this->makeATask($collection, 1, Carbon::now()->subHours(3));
+        $this->makeResult($answered, 'ok');
+
+        // An offline BUNNY never claims the task, so the cleanup job times it out with no attempts.
+        $timedOut = Task::factory()->create([
+            'collection_id' => $collection->id,
+            'task_type' => TaskType::A,
+            'created_at' => Carbon::now()->subHours(2),
+        ]);
+        (new TaskCleanupJob())->handle();
+
+        $response = $this->actingAsJwt($this->user, [])
+            ->getJson(self::BASE_ADMIN_URL.'?pid='.$collection->pid);
+
+        $response->assertStatus(200);
+        $row = collect($response->json('data.data'))->firstWhere('id', $collection->id);
+
+        $this->assertSame((string) $answered->pid, $row['last_successful_query']['pid']);
+        $this->assertSame((string) $timedOut->pid, $row['last_query']['pid']);
         $this->assertNotNull($row['last_query']['failed_at']);
     }
 

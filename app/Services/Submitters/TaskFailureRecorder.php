@@ -34,7 +34,7 @@ class TaskFailureRecorder
         TaskRun::create([
             'task_id' => $task->id,
             'attempt' => 1,
-            'worker_id' => 'system',
+            'worker_id' => TaskRun::SYSTEM_WORKER_ID,
             'finished_at' => $finishedAt,
             'result_status' => $resultStatus,
             'error_class' => $errorClass,
