@@ -8,6 +8,7 @@ use App\Traits\Downloadable;
 use App\Traits\ResolvesByIdOrPid;
 use Hdruk\LaravelSearchAndFilter\Traits\Filter;
 use Hdruk\LaravelSearchAndFilter\Traits\Search;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -109,7 +110,9 @@ class Query extends Model
     public function getValidationRules(string $context): array
     {
         return match (strtolower($context)) {
-            'index' => [],
+            'index' => [
+                'search_term' => 'nullable|string|max:255',
+            ],
             'show' => [
                 'key' => [
                     'required',
@@ -193,5 +196,31 @@ class Query extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id', 'id');
+    }
+
+    /**
+     * Matches the query name or any concept name in the definition, ignoring case.
+     *
+     * Concept names are the readable part of a query (the web app builds its
+     * "People who..." text from them), while names are often just a UUID.
+     * JSON_SEARCH on the '$**.name' path looks only at "name" values at any
+     * depth, so JSON keys and other values (categories, ids) never match.
+     * The definition column is JSON with a binary collation, hence LOWER().
+     */
+    public function scopeSearchNameOrConcepts(Builder $query, ?string $term): Builder
+    {
+        if ($term === null || trim($term) === '') {
+            return $query;
+        }
+
+        $pattern = '%' . mb_strtolower(trim($term)) . '%';
+
+        return $query->where(function (Builder $q) use ($pattern) {
+            $q->where('name', 'LIKE', $pattern)
+                ->orWhereRaw(
+                    "JSON_SEARCH(LOWER(definition), 'one', ?, NULL, '$**.name') IS NOT NULL",
+                    [$pattern]
+                );
+        });
     }
 }

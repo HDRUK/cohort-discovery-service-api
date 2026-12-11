@@ -58,6 +58,15 @@ class QueryController extends Controller
      *         @OA\Schema(type="integer", example=25)
      *     ),
      *
+     *     @OA\Parameter(
+     *         name="search_term",
+     *         in="query",
+     *         description="Case-insensitive match on the query name or any concept name in its definition",
+     *         required=false,
+     *
+     *         @OA\Schema(type="string", maxLength=255, example="type 2 diabetes")
+     *     ),
+     *
      *     @OA\Response(
      *         response=200,
      *         description="Paginated list of queries",
@@ -77,6 +86,7 @@ class QueryController extends Controller
             $perPage = $this->resolvePerPage();
 
             $queryBuilder = Query::searchViaRequest()
+                ->searchNameOrConcepts($request->query('search_term'))
                 ->filterViaRequest()
                 ->applySorting('created_at', 'desc')
                 ->with([
