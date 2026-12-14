@@ -65,4 +65,14 @@ class CollectionPolicy
     {
         return $this->access($user, $collection);
     }
+
+    public function addToWorkgroup(User $user): bool
+    {
+        return $user->hasRole('admin');
+    }
+
+    public function removeFromWorkgroup(User $user): bool
+    {
+        return $user->hasRole('admin');
+    }
 }

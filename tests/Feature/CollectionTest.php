@@ -596,6 +596,68 @@ class CollectionTest extends TestCase
         $this->assertEquals($initialNumLinkedWorkgroups, count($response->json('data.workgroups')));
     }
 
+    public function test_non_admin_cannot_add_a_collection_to_a_workgroup(): void
+    {
+        $collection = Collection::factory()->create([
+            'custodian_id' => Custodian::factory()->create()->id,
+        ]);
+        $workgroup = Workgroup::first();
+        $nonAdmin = User::factory()->create();
+
+        $this->actingAsJwt($nonAdmin, [])
+            ->postJson(self::BASE_URL.'/'.$collection->id.'/workgroup', [
+                'workgroup_id' => $workgroup->id,
+            ])
+            ->assertStatus(403);
+
+        $this->assertDatabaseMissing('workgroup_has_collection', [
+            'collection_id' => $collection->id,
+            'workgroup_id' => $workgroup->id,
+        ]);
+    }
+
+    public function test_custodian_member_cannot_add_their_collection_to_a_workgroup(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create(['custodian_id' => $custodian->id]);
+        $workgroup = Workgroup::first();
+        $member = User::factory()->create();
+        $member->custodians()->attach($custodian->id);
+
+        $this->actingAsJwt($member, [])
+            ->postJson(self::BASE_URL.'/'.$collection->id.'/workgroup', [
+                'workgroup_id' => $workgroup->id,
+            ])
+            ->assertStatus(403);
+
+        $this->assertDatabaseMissing('workgroup_has_collection', [
+            'collection_id' => $collection->id,
+            'workgroup_id' => $workgroup->id,
+        ]);
+    }
+
+    public function test_non_admin_cannot_remove_a_collection_from_a_workgroup(): void
+    {
+        $collection = Collection::factory()->create([
+            'custodian_id' => Custodian::factory()->create()->id,
+        ]);
+        $workgroup = Workgroup::first();
+        WorkgroupHasCollection::create([
+            'collection_id' => $collection->id,
+            'workgroup_id' => $workgroup->id,
+        ]);
+        $nonAdmin = User::factory()->create();
+
+        $this->actingAsJwt($nonAdmin, [])
+            ->deleteJson(self::BASE_URL.'/'.$collection->id.'/workgroup/'.$workgroup->id)
+            ->assertStatus(403);
+
+        $this->assertDatabaseHas('workgroup_has_collection', [
+            'collection_id' => $collection->id,
+            'workgroup_id' => $workgroup->id,
+        ]);
+    }
+
     public function test_it_can_list_all_collections_as_admin_only(): void
     {
         $custodian = Custodian::factory()->create();
