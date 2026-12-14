@@ -997,7 +997,7 @@ class CollectionController extends Controller
      *         description="Collection added to workgroup",
      *         @OA\JsonContent(ref="#/components/schemas/WorkgroupHasCollection")
      *     ),
-     *     @OA\Response(response=403, description="Forbidden"),
+     *     @OA\Response(response=403, description="Admin only"),
      *     @OA\Response(response=404, description="Collection or Workgroup not found"),
      *     @OA\Response(response=422, description="Validation error")
      * )
@@ -1007,6 +1007,8 @@ class CollectionController extends Controller
         int $collectionId,
         ActivityLogger $activityLogger
     ): JsonResponse {
+        $this->authorize('addToWorkgroup', Collection::class);
+
         $input = $request->validate(app(Collection::class)->getValidationRules('addToWorkgroup'));
 
         try {
@@ -1053,6 +1055,7 @@ class CollectionController extends Controller
      *         @OA\Schema(type="integer", example=2)
      *     ),
      *     @OA\Response(response=200, description="Removed from workgroup"),
+     *     @OA\Response(response=403, description="Admin only"),
      *     @OA\Response(response=404, description="Collection or Workgroup not found"),
      *     @OA\Response(response=422, description="Validation error")
      * )
@@ -1063,6 +1066,8 @@ class CollectionController extends Controller
         int $workgroupId,
         ActivityLogger $activityLogger
     ): JsonResponse {
+        $this->authorize('removeFromWorkgroup', Collection::class);
+
         $input = $request->validate(app(Collection::class)->getValidationRules('removeFromWorkgroup'));
 
         try {
