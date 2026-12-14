@@ -12,6 +12,7 @@ use App\Models\CustodianHasUser;
 use App\Models\Custodian;
 use App\Models\Result;
 use App\Models\Task;
+use App\Models\TaskRun;
 use App\Models\User;
 use App\Models\UserHasWorkgroup;
 use App\Models\Workgroup;
@@ -51,6 +52,8 @@ class CollectionTest extends TestCase
         WorkgroupHasCollection::truncate();
         CollectionActivityLog::truncate();
         Task::truncate();
+        TaskRun::truncate();
+        Result::truncate();
         DB::table('result_files')->truncate();
         DB::table('distributions')->truncate();
         DB::statement('SET FOREIGN_KEY_CHECKS=1');
