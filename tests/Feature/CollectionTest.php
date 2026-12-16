@@ -1503,6 +1503,33 @@ class CollectionTest extends TestCase
         ]);
     }
 
+    public function test_it_still_saves_other_changes_when_a_flag_its_bunny_cannot_answer_is_already_on(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create([
+            'custodian_id' => $custodian->id,
+            'location_enabled' => true,
+            'death_enabled' => true,
+            'specimen_enabled' => true,
+        ]);
+        CollectionMetadata::create(['collection_id' => $collection->id, 'bclink' => '1.8.0']);
+
+        $this->actingAsJwt($this->user, [])
+            ->putJson(self::BASE_URL . '/' . $collection->id, [
+                'name' => 'Renamed collection',
+                'location_enabled' => true,
+                'death_enabled' => true,
+                'specimen_enabled' => true,
+            ])
+            ->assertStatus(200);
+
+        $this->assertDatabaseHas('collections', [
+            'id' => $collection->id,
+            'name' => 'Renamed collection',
+            'death_enabled' => true,
+        ]);
+    }
+
     public function test_it_allows_enabling_tables_when_the_bunny_version_supports_them(): void
     {
         $custodian = Custodian::factory()->create();

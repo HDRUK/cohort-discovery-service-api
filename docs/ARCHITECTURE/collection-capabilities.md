@@ -20,7 +20,7 @@ Specimen is a capability with no feature flag. Specimen concepts were already se
 The BUNNY version still limits which flags can be on. Specimen needs BUNNY 1.7.0, Location 1.8.0 and Death 1.9.0 (`MissingDataTable::minimumBunnyVersion`):
 
 - `CollectionMetadataObserver` turns a flag off when new metadata reports an older version, and logs a warning. It never turns a flag on, because a new enough BUNNY can still have that table switched off.
-- Updating a collection refuses to turn a flag on for an older version, with a 422 explaining which version is needed (`SupportedByBunnyVersion`).
+- Updating a collection refuses to turn a flag on (from off) for an older version, with a 422 explaining which version is needed (`SupportedByBunnyVersion`). A flag that is already on is let through, because the edit form sends every flag on each save and would otherwise block unrelated edits until the observer turns the flag off.
 - A missing or unreadable `bclink` leaves the flags alone in both cases.
 
 ## Why not a feature flag scoped to collections
