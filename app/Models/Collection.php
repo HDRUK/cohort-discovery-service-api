@@ -4,7 +4,9 @@ namespace App\Models;
 
 use App\Contracts\ValidatableModel;
 use App\Enums\DistributionQueryType;
+use App\Enums\MissingDataTable;
 use App\Enums\TaskType;
+use App\Rules\SupportedByBunnyVersion;
 use App\Services\QueryContext\QueryContextType;
 use App\Traits\ResolvesByIdOrPid;
 use Hdruk\LaravelModelStates\Contracts\HasStateTransitions;
@@ -114,6 +116,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         'is_synthetic',
         'location_enabled',
         'death_enabled',
+        'specimen_enabled',
     ];
 
     protected $casts = [
@@ -125,6 +128,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         'is_synthetic' => 'boolean',
         'location_enabled' => 'boolean',
         'death_enabled' => 'boolean',
+        'specimen_enabled' => 'boolean',
     ];
 
     protected static array $searchableColumns = [
@@ -197,6 +201,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
                 'is_synthetic' => 'sometimes|boolean',
                 'location_enabled' => 'sometimes|boolean',
                 'death_enabled' => 'sometimes|boolean',
+                'specimen_enabled' => 'sometimes|boolean',
             ],
             'update' => [
                 'id' => 'required|integer|exists:collections,id',
@@ -210,8 +215,9 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
                 'state' => 'sometimes|string',
                 'host_id' => ['sometimes', 'integer', Rule::exists('collection_hosts', 'id')->whereNull('deleted_at')],
                 'is_synthetic' => 'sometimes|boolean',
-                'location_enabled' => 'sometimes|boolean',
-                'death_enabled' => 'sometimes|boolean',
+                'location_enabled' => ['sometimes', 'boolean', new SupportedByBunnyVersion(MissingDataTable::Location)],
+                'death_enabled' => ['sometimes', 'boolean', new SupportedByBunnyVersion(MissingDataTable::Death)],
+                'specimen_enabled' => ['sometimes', 'boolean', new SupportedByBunnyVersion(MissingDataTable::Specimen)],
             ],
             'destroy' => [
                 'id' => 'required|integer|exists:collections,id',
@@ -319,13 +325,36 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         );
     }
 
+    /**
+     * The latest query a BUNNY actually answered. The API also gives a result to tasks it refuses itself
+     * (e.g. the collection has no Specimen data) without sending them to any BUNNY, so tasks with a run
+     * from the 'system' worker are excluded.
+     */
     public function lastSuccessfulQuery(): HasOne
     {
         return $this->hasOne(Task::class)->ofMany(
             ['created_at' => 'max', 'id' => 'max'],
             function (Builder $q) {
                 $q->where('task_type', TaskType::A)
+                  ->whereDoesntHave('runs', fn (Builder $r) => $r->where('worker_id', TaskRun::SYSTEM_WORKER_ID))
                   ->whereHas('result');
+            }
+        );
+    }
+
+    /**
+     * The latest query a BUNNY actually ran, failed or not (collection health warns if it failed). Tasks
+     * the API refuses itself (e.g. no Specimen data) are marked failed without any BUNNY seeing them, so
+     * tasks with a run from the 'system' worker are excluded.
+     */
+    public function lastQuery(): HasOne
+    {
+        return $this->hasOne(Task::class)->ofMany(
+            ['created_at' => 'max', 'id' => 'max'],
+            function (Builder $q) {
+                $q->where('task_type', TaskType::A)
+                  ->whereDoesntHave('runs', fn (Builder $r) => $r->where('worker_id', TaskRun::SYSTEM_WORKER_ID))
+                  ->whereNotNull('completed_at');
             }
         );
     }
@@ -431,6 +460,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         return $this->hasMany(CollectionMetadata::class);
     }
 
+    /** @return HasOne<CollectionMetadata, $this> */
     public function latestMetadata(): HasOne
     {
         return $this->hasOne(CollectionMetadata::class)->latestOfMany();

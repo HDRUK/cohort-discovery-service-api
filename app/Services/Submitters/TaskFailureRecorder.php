@@ -27,14 +27,14 @@ class TaskFailureRecorder
     ): void {
         $message = implode('; ', $reasons);
         $finishedAt = Carbon::now();
-        $missingReasons = [MissingDataTable::Location->reason(), MissingDataTable::Death->reason()];
+        $missingReasons = array_map(fn (MissingDataTable $table) => $table->reason(), MissingDataTable::cases());
         $missingData = array_intersect($missingReasons, $reasons);
         $resultStatus = !empty($missingData) ? 'missing' : 'failed';
 
         TaskRun::create([
             'task_id' => $task->id,
             'attempt' => 1,
-            'worker_id' => 'system',
+            'worker_id' => TaskRun::SYSTEM_WORKER_ID,
             'finished_at' => $finishedAt,
             'result_status' => $resultStatus,
             'error_class' => $errorClass,

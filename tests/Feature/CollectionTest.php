@@ -8,9 +8,12 @@ use Str;
 use App\Models\Collection;
 use App\Models\CollectionHost;
 use App\Models\CollectionHostHasCollection;
+use App\Models\CollectionMetadata;
 use App\Models\CustodianHasUser;
 use App\Models\Custodian;
+use App\Models\Result;
 use App\Models\Task;
+use App\Models\TaskRun;
 use App\Models\User;
 use App\Models\UserHasWorkgroup;
 use App\Models\Workgroup;
@@ -18,7 +21,10 @@ use App\Models\WorkgroupHasCollection;
 use App\Services\Collections\CollectionPollRecorder;
 use App\Services\QueryContext\QueryContextType;
 use App\Models\CollectionActivityLog;
+use App\Enums\MissingDataTable;
 use App\Enums\TaskType;
+use App\Jobs\TaskCleanupJob;
+use App\Services\Submitters\TaskFailureRecorder;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Tests\TestCase;
@@ -47,6 +53,8 @@ class CollectionTest extends TestCase
         WorkgroupHasCollection::truncate();
         CollectionActivityLog::truncate();
         Task::truncate();
+        TaskRun::truncate();
+        Result::truncate();
         DB::table('result_files')->truncate();
         DB::table('distributions')->truncate();
         DB::statement('SET FOREIGN_KEY_CHECKS=1');
@@ -680,6 +688,61 @@ class CollectionTest extends TestCase
             ->getJson(self::BASE_ADMIN_URL);
 
         $response->assertStatus(403);
+    }
+
+    public function test_admin_collection_list_reports_bunny_failures_and_ignores_blocked_tasks(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create(['custodian_id' => $custodian->id]);
+
+        $answered = $this->makeATask($collection, 1, Carbon::now()->subHours(3));
+        $this->makeResult($answered, 'ok');
+
+        $failedByBunny = $this->makeATask($collection, 3, Carbon::now()->subHours(2), failed: true);
+
+        $blocked = Task::factory()->create([
+            'collection_id' => $collection->id,
+            'task_type' => TaskType::A,
+            'created_at' => Carbon::now()->subHour(),
+        ]);
+        app(TaskFailureRecorder::class)->failWithReasons($blocked, [MissingDataTable::Specimen->reason()]);
+
+        $response = $this->actingAsJwt($this->user, [])
+            ->getJson(self::BASE_ADMIN_URL.'?pid='.$collection->pid);
+
+        $response->assertStatus(200);
+        $row = collect($response->json('data.data'))->firstWhere('id', $collection->id);
+
+        $this->assertSame((string) $answered->pid, $row['last_successful_query']['pid']);
+        $this->assertSame((string) $failedByBunny->pid, $row['last_query']['pid']);
+        $this->assertNotNull($row['last_query']['failed_at']);
+    }
+
+    public function test_admin_collection_list_reports_a_timed_out_task_no_bunny_claimed_as_the_last_query(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create(['custodian_id' => $custodian->id]);
+
+        $answered = $this->makeATask($collection, 1, Carbon::now()->subHours(3));
+        $this->makeResult($answered, 'ok');
+
+        // An offline BUNNY never claims the task, so the cleanup job times it out with no attempts.
+        $timedOut = Task::factory()->create([
+            'collection_id' => $collection->id,
+            'task_type' => TaskType::A,
+            'created_at' => Carbon::now()->subHours(2),
+        ]);
+        (new TaskCleanupJob())->handle();
+
+        $response = $this->actingAsJwt($this->user, [])
+            ->getJson(self::BASE_ADMIN_URL.'?pid='.$collection->pid);
+
+        $response->assertStatus(200);
+        $row = collect($response->json('data.data'))->firstWhere('id', $collection->id);
+
+        $this->assertSame((string) $answered->pid, $row['last_successful_query']['pid']);
+        $this->assertSame((string) $timedOut->pid, $row['last_query']['pid']);
+        $this->assertNotNull($row['last_query']['failed_at']);
     }
 
     public function test_admin_collection_list_hides_host_credentials(): void
@@ -1357,7 +1420,7 @@ class CollectionTest extends TestCase
 
 
 
-    public function test_store_by_custodian_persists_location_and_death_flags(): void
+    public function test_store_by_custodian_persists_location_death_and_specimen_flags(): void
     {
         $custodian = Custodian::factory()->create();
         $host = CollectionHost::factory()->create([
@@ -1373,16 +1436,19 @@ class CollectionTest extends TestCase
                 'host_id' => $host->id,
                 'location_enabled' => true,
                 'death_enabled' => true,
+                'specimen_enabled' => true,
             ]);
 
         $response->assertStatus(201);
         $response->assertJsonPath('data.location_enabled', true);
         $response->assertJsonPath('data.death_enabled', true);
+        $response->assertJsonPath('data.specimen_enabled', true);
 
         $this->assertDatabaseHas('collections', [
             'id' => $response->json('data.id'),
             'location_enabled' => true,
             'death_enabled' => true,
+            'specimen_enabled' => true,
         ]);
     }
 
@@ -1408,7 +1474,7 @@ class CollectionTest extends TestCase
             ->assertStatus(422);
     }
 
-    public function test_store_by_custodian_defaults_location_and_death_flags_to_false(): void
+    public function test_store_by_custodian_defaults_location_death_and_specimen_flags_to_false(): void
     {
         $custodian = Custodian::factory()->create();
         $host = CollectionHost::factory()->create([
@@ -1430,10 +1496,11 @@ class CollectionTest extends TestCase
             'id' => $response->json('data.id'),
             'location_enabled' => false,
             'death_enabled' => false,
+            'specimen_enabled' => false,
         ]);
     }
 
-    public function test_it_can_update_location_and_death_flags(): void
+    public function test_it_can_update_location_death_and_specimen_flags(): void
     {
         $custodian = Custodian::factory()->create();
         $host = CollectionHost::factory()->create([
@@ -1443,6 +1510,7 @@ class CollectionTest extends TestCase
             'custodian_id' => $custodian->id,
             'location_enabled' => false,
             'death_enabled' => false,
+            'specimen_enabled' => false,
         ]);
 
         $response = $this->actingAsJwt($this->user, [])
@@ -1450,17 +1518,98 @@ class CollectionTest extends TestCase
                 'host_id' => $host->id,
                 'location_enabled' => true,
                 'death_enabled' => true,
+                'specimen_enabled' => true,
             ]);
 
         $response->assertStatus(200);
         $response->assertJsonPath('data.location_enabled', true);
         $response->assertJsonPath('data.death_enabled', true);
+        $response->assertJsonPath('data.specimen_enabled', true);
 
         $this->assertDatabaseHas('collections', [
             'id' => $collection->id,
             'location_enabled' => true,
             'death_enabled' => true,
+            'specimen_enabled' => true,
         ]);
+    }
+
+    public function test_it_refuses_to_enable_tables_the_collections_bunny_version_cannot_answer(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create([
+            'custodian_id' => $custodian->id,
+            'location_enabled' => false,
+            'death_enabled' => false,
+            'specimen_enabled' => false,
+        ]);
+        CollectionMetadata::create(['collection_id' => $collection->id, 'bclink' => '1.7.0']);
+
+        $response = $this->actingAsJwt($this->user, [])
+            ->putJson(self::BASE_URL . '/' . $collection->id, [
+                'location_enabled' => true,
+                'death_enabled' => true,
+                'specimen_enabled' => true,
+            ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['location_enabled', 'death_enabled'], 'errors');
+        $response->assertJsonMissingValidationErrors(['specimen_enabled'], 'errors');
+        $this->assertStringContainsString('1.8.0', $response->json('errors.location_enabled.0'));
+
+        $this->assertDatabaseHas('collections', [
+            'id' => $collection->id,
+            'location_enabled' => false,
+            'death_enabled' => false,
+            'specimen_enabled' => false,
+        ]);
+    }
+
+    public function test_it_still_saves_other_changes_when_a_flag_its_bunny_cannot_answer_is_already_on(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create([
+            'custodian_id' => $custodian->id,
+            'location_enabled' => true,
+            'death_enabled' => true,
+            'specimen_enabled' => true,
+        ]);
+        CollectionMetadata::create(['collection_id' => $collection->id, 'bclink' => '1.8.0']);
+
+        $this->actingAsJwt($this->user, [])
+            ->putJson(self::BASE_URL . '/' . $collection->id, [
+                'name' => 'Renamed collection',
+                'location_enabled' => true,
+                'death_enabled' => true,
+                'specimen_enabled' => true,
+            ])
+            ->assertStatus(200);
+
+        $this->assertDatabaseHas('collections', [
+            'id' => $collection->id,
+            'name' => 'Renamed collection',
+            'death_enabled' => true,
+        ]);
+    }
+
+    public function test_it_allows_enabling_tables_when_the_bunny_version_supports_them(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create([
+            'custodian_id' => $custodian->id,
+            'location_enabled' => false,
+            'death_enabled' => false,
+            'specimen_enabled' => false,
+        ]);
+        CollectionMetadata::create(['collection_id' => $collection->id, 'bclink' => '1.9.0']);
+
+        $this->actingAsJwt($this->user, [])
+            ->putJson(self::BASE_URL . '/' . $collection->id, [
+                'location_enabled' => true,
+                'death_enabled' => true,
+                'specimen_enabled' => true,
+            ])
+            ->assertStatus(200);
     }
 
     public function test_non_owner_cannot_update_collection(): void
@@ -1493,6 +1642,25 @@ class CollectionTest extends TestCase
             'location_enabled' => false,
             'death_enabled' => false,
         ]);
+    }
+
+    private function makeATask(Collection $collection, int $attempts, Carbon $at, bool $failed = false): Task
+    {
+        return Task::factory()->create([
+            'collection_id' => $collection->id,
+            'task_type' => TaskType::A,
+            'attempts' => $attempts,
+            'created_at' => $at,
+            'completed_at' => $at,
+            'failed_at' => $failed ? $at : null,
+        ]);
+    }
+
+    private function makeResult(Task $task, string $status): void
+    {
+        $result = new Result(['task_id' => $task->id, 'count' => 0, 'status' => $status]);
+        $result->pid = (string) Str::uuid();
+        $result->save();
     }
 
     private function makeCollectionWithState(array $attrs, string $state): Collection

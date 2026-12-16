@@ -21,6 +21,7 @@ class CollectionMetadata extends Model
         'threshold',
     ];
 
+    /** @return BelongsTo<Collection, $this> */
     public function collection(): BelongsTo
     {
         return $this->belongsTo(Collection::class);

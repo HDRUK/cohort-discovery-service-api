@@ -45,6 +45,7 @@ class CollectionTaskHistoryController extends Controller
      *         'from'/'to' is an explicit span, inclusive at both ends; 'from' overrides 'window'.
      *
      *         Task status is derived from the task's own timestamps: 'succeeded', 'failed',
+     *         'blocked' (failed by the API before any host claimed it, e.g. a missing table),
      *         'in_flight' (claimed, no result yet) or 'pending' (queued, never claimed). Filtering by
      *         status or task type narrows the page and the summary together.
      *
@@ -79,7 +80,7 @@ class CollectionTaskHistoryController extends Controller
      *     @OA\Parameter(
      *         name="status", in="query", required=false,
      *         description="Restrict to one derived task status",
-     *         @OA\Schema(type="string", enum={"succeeded", "failed", "in_flight", "pending"}, example="failed")
+     *         @OA\Schema(type="string", enum={"succeeded", "failed", "blocked", "in_flight", "pending"}, example="failed")
      *     ),
      *     @OA\Parameter(
      *         name="include", in="query", required=false,
@@ -108,6 +109,7 @@ class CollectionTaskHistoryController extends Controller
      *                     @OA\Property(property="tasks", type="integer", example=42),
      *                     @OA\Property(property="succeeded", type="integer", example=38),
      *                     @OA\Property(property="failed", type="integer", example=3),
+     *                     @OA\Property(property="blocked", type="integer", description="Failed by the API before any host claimed it", example=1),
      *                     @OA\Property(property="in_flight", type="integer", description="Claimed by a host, no result yet", example=1),
      *                     @OA\Property(property="pending", type="integer", description="Queued, never claimed", example=0),
      *                     @OA\Property(
@@ -142,7 +144,7 @@ class CollectionTaskHistoryController extends Controller
      *                         @OA\Items(
      *                             @OA\Property(property="pid", type="string", example="c9f0f895-fb98-4ebd-9b1e-0f2a0b9a3f11"),
      *                             @OA\Property(property="task_type", type="string", example="a"),
-     *                             @OA\Property(property="status", type="string", enum={"succeeded", "failed", "in_flight", "pending"}, example="succeeded"),
+     *                             @OA\Property(property="status", type="string", enum={"succeeded", "failed", "blocked", "in_flight", "pending"}, example="succeeded"),
      *                             @OA\Property(property="attempts", type="integer", example=2),
      *                             @OA\Property(property="created_at", type="string", format="date-time", example="2026-09-02T09:58:00Z"),
      *                             @OA\Property(property="attempted_at", type="string", format="date-time", nullable=true, example="2026-09-02T09:58:04Z"),

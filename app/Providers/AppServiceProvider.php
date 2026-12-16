@@ -3,8 +3,10 @@
 namespace App\Providers;
 
 use App\Models\Collection;
+use App\Models\CollectionMetadata;
 use App\Models\Task;
 use App\Models\User;
+use App\Observers\CollectionMetadataObserver;
 use App\Observers\CollectionObserver;
 use App\Observers\TaskObserver;
 use Carbon\CarbonInterval;
@@ -34,6 +36,7 @@ class AppServiceProvider extends ServiceProvider
         Passport::personalAccessTokensExpireIn(CarbonInterval::months(config('passport.access_expire')));
 
         Collection::observe(CollectionObserver::class);
+        CollectionMetadata::observe(CollectionMetadataObserver::class);
         Task::observe(TaskObserver::class);
 
         RateLimiter::for('polling', function (Request $request) {
