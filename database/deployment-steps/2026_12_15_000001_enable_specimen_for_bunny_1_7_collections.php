@@ -1,7 +1,9 @@
 <?php
 
 use App\DeploymentSteps\DeploymentStep;
+use App\Enums\MissingDataTable;
 use App\Models\Collection;
+use App\Support\BunnyVersion;
 
 return new class () extends DeploymentStep {
     public function handle(): void
@@ -10,21 +12,14 @@ return new class () extends DeploymentStep {
             ->where('specimen_enabled', false)
             ->with('latestMetadata')
             ->get()
-            ->filter(fn (Collection $collection) => $this->supportsSpecimen($collection->latestMetadata?->bclink))
+            ->filter(fn (Collection $collection) => BunnyVersion::supports(
+                $collection->latestMetadata?->bclink,
+                MissingDataTable::Specimen,
+            ) === true)
             ->modelKeys();
 
         Collection::whereKey($ids)->update(['specimen_enabled' => true]);
 
         $this->info('Enabled Specimen for '.count($ids).' collection(s) reporting BUNNY 1.7.0 or newer.');
-    }
-
-    private function supportsSpecimen(?string $bclink): bool
-    {
-        // Dev builds report versions like 1.9.9.dev1+g31b6d5aee, so only the leading x.y.z is compared.
-        if ($bclink === null || ! preg_match('/^\d+\.\d+\.\d+/', $bclink, $match)) {
-            return false;
-        }
-
-        return version_compare($match[0], '1.7.0', '>=');
     }
 };

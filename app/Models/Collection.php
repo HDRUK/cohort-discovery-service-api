@@ -4,7 +4,9 @@ namespace App\Models;
 
 use App\Contracts\ValidatableModel;
 use App\Enums\DistributionQueryType;
+use App\Enums\MissingDataTable;
 use App\Enums\TaskType;
+use App\Rules\SupportedByBunnyVersion;
 use App\Services\QueryContext\QueryContextType;
 use App\Traits\ResolvesByIdOrPid;
 use Hdruk\LaravelModelStates\Contracts\HasStateTransitions;
@@ -213,9 +215,9 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
                 'state' => 'sometimes|string',
                 'host_id' => ['sometimes', 'integer', Rule::exists('collection_hosts', 'id')->whereNull('deleted_at')],
                 'is_synthetic' => 'sometimes|boolean',
-                'location_enabled' => 'sometimes|boolean',
-                'death_enabled' => 'sometimes|boolean',
-                'specimen_enabled' => 'sometimes|boolean',
+                'location_enabled' => ['sometimes', 'boolean', new SupportedByBunnyVersion(MissingDataTable::Location)],
+                'death_enabled' => ['sometimes', 'boolean', new SupportedByBunnyVersion(MissingDataTable::Death)],
+                'specimen_enabled' => ['sometimes', 'boolean', new SupportedByBunnyVersion(MissingDataTable::Specimen)],
             ],
             'destroy' => [
                 'id' => 'required|integer|exists:collections,id',
@@ -449,6 +451,7 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         return $this->hasMany(CollectionMetadata::class);
     }
 
+    /** @return HasOne<CollectionMetadata, $this> */
     public function latestMetadata(): HasOne
     {
         return $this->hasOne(CollectionMetadata::class)->latestOfMany();

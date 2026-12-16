@@ -17,6 +17,12 @@ Specimen is a capability with no feature flag. Specimen concepts were already se
 
 `specimen_enabled` defaults to off, like Location and Death. The deployment step `2026_12_15_000001_enable_specimen_for_bunny_1_7_collections` turned it on once for every collection whose latest `bclink` was 1.7.0 or newer, so collections that already answered Specimen kept working. After that it is only changed by hand. It is not re-derived on later metadata, because upgrading BUNNY does not turn on `OMOP_SPECIMEN_ENABLED`, and re-deriving would undo manual changes.
 
+The BUNNY version still limits which flags can be on. Specimen needs BUNNY 1.7.0, Location 1.8.0 and Death 1.9.0 (`MissingDataTable::minimumBunnyVersion`):
+
+- `CollectionMetadataObserver` turns a flag off when new metadata reports an older version, and logs a warning. It never turns a flag on, because a new enough BUNNY can still have that table switched off.
+- Updating a collection refuses to turn a flag on for an older version, with a 422 explaining which version is needed (`SupportedByBunnyVersion`).
+- A missing or unreadable `bclink` leaves the flags alone in both cases.
+
 ## Why not a feature flag scoped to collections
 
 Pennant could store `Feature::for($collection)` rows, and `FeatureResolver` could read them. It isn't used for this because:
@@ -62,7 +68,7 @@ The task history reports tasks with a system run as `blocked` instead of `failed
 
 A capability can only be derived from what BUNNY sends:
 
-- **The metadata file.** `App\Jobs\ProcessMetadataFile` reads `biobank, protocol, os, bclink, datamodel, rounding, threshold` into `collection_metadata`. `bclink` is BUNNY's own package version (dev builds look like `1.9.9.dev1+g31b6d5aee`), so a capability that only depends on the version could be derived from it after `CollectionMetadata::create`. A new column, such as the optional tables BUNNY has enabled, would need BUNNY to send it. It updates only when a distribution job runs.
+- **The metadata file.** `App\Jobs\ProcessMetadataFile` reads `biobank, protocol, os, bclink, datamodel, rounding, threshold` into `collection_metadata`. `bclink` is BUNNY's own package version (dev builds look like `1.9.9.dev1+g31b6d5aee`), so a capability that only depends on the version can be derived from it after `CollectionMetadata::create`, as `CollectionMetadataObserver` does. A new column, such as the optional tables BUNNY has enabled, would need BUNNY to send it. It updates only when a distribution job runs.
 - **Polling.** `TaskController@nextJob` runs `CollectionPollRecorder::record` on every poll, so a version header could be recorded there. It would stay current after a BUNNY upgrade. BUNNY sends no version or worker id today; the code falls back to the request IP.
 
 Anything beyond the version needs a change on the BUNNY side first.

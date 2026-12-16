@@ -8,6 +8,7 @@ use Str;
 use App\Models\Collection;
 use App\Models\CollectionHost;
 use App\Models\CollectionHostHasCollection;
+use App\Models\CollectionMetadata;
 use App\Models\CustodianHasUser;
 use App\Models\Custodian;
 use App\Models\Result;
@@ -1469,6 +1470,57 @@ class CollectionTest extends TestCase
             'death_enabled' => true,
             'specimen_enabled' => true,
         ]);
+    }
+
+    public function test_it_refuses_to_enable_tables_the_collections_bunny_version_cannot_answer(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create([
+            'custodian_id' => $custodian->id,
+            'location_enabled' => false,
+            'death_enabled' => false,
+            'specimen_enabled' => false,
+        ]);
+        CollectionMetadata::create(['collection_id' => $collection->id, 'bclink' => '1.7.0']);
+
+        $response = $this->actingAsJwt($this->user, [])
+            ->putJson(self::BASE_URL . '/' . $collection->id, [
+                'location_enabled' => true,
+                'death_enabled' => true,
+                'specimen_enabled' => true,
+            ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['location_enabled', 'death_enabled'], 'errors');
+        $response->assertJsonMissingValidationErrors(['specimen_enabled'], 'errors');
+        $this->assertStringContainsString('1.8.0', $response->json('errors.location_enabled.0'));
+
+        $this->assertDatabaseHas('collections', [
+            'id' => $collection->id,
+            'location_enabled' => false,
+            'death_enabled' => false,
+            'specimen_enabled' => false,
+        ]);
+    }
+
+    public function test_it_allows_enabling_tables_when_the_bunny_version_supports_them(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $collection = Collection::factory()->create([
+            'custodian_id' => $custodian->id,
+            'location_enabled' => false,
+            'death_enabled' => false,
+            'specimen_enabled' => false,
+        ]);
+        CollectionMetadata::create(['collection_id' => $collection->id, 'bclink' => '1.9.0']);
+
+        $this->actingAsJwt($this->user, [])
+            ->putJson(self::BASE_URL . '/' . $collection->id, [
+                'location_enabled' => true,
+                'death_enabled' => true,
+                'specimen_enabled' => true,
+            ])
+            ->assertStatus(200);
     }
 
     public function test_non_owner_cannot_update_collection(): void
