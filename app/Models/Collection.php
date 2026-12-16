@@ -325,12 +325,16 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         );
     }
 
+    /**
+     * The latest query a BUNNY actually answered. The API also gives a result to tasks it refuses itself
+     * (e.g. the collection has no Specimen data) without sending them to any BUNNY, so tasks with a run
+     * from the 'system' worker are excluded.
+     */
     public function lastSuccessfulQuery(): HasOne
     {
         return $this->hasOne(Task::class)->ofMany(
             ['created_at' => 'max', 'id' => 'max'],
             function (Builder $q) {
-                // Tasks blocked by the API (e.g. a missing table) also get a result, but no BUNNY ever ran them.
                 $q->where('task_type', TaskType::A)
                   ->whereDoesntHave('runs', fn (Builder $r) => $r->where('worker_id', TaskRun::SYSTEM_WORKER_ID))
                   ->whereHas('result');
@@ -338,6 +342,11 @@ class Collection extends Model implements HasStateTransitions, ValidatableModel
         );
     }
 
+    /**
+     * The latest query a BUNNY actually ran, failed or not (collection health warns if it failed). Tasks
+     * the API refuses itself (e.g. no Specimen data) are marked failed without any BUNNY seeing them, so
+     * tasks with a run from the 'system' worker are excluded.
+     */
     public function lastQuery(): HasOne
     {
         return $this->hasOne(Task::class)->ofMany(
