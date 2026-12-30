@@ -14,6 +14,7 @@ class CustodianNetworkTest extends TestCase
     private const BASE_URL = '/api/v1/custodian_networks';
 
     private User $user;
+    private User $admin;
 
     protected function setUp(): void
     {
@@ -25,7 +26,10 @@ class CustodianNetworkTest extends TestCase
         CustodianNetworkHasCustodian::truncate();
         DB::statement('SET FOREIGN_KEY_CHECKS=1');
 
+        $this->enableMiddleware();
         $this->user = User::factory()->create();
+        $this->admin = User::factory()->create();
+        $this->admin->assignRole('admin');
     }
 
     public function test_it_can_list_custodian_networks(): void
@@ -83,7 +87,7 @@ class CustodianNetworkTest extends TestCase
         ];
 
         $response = $this->actingAsJwt(
-            $this->user,
+            $this->admin,
             []
         )
             ->postJson(self::BASE_URL, $payload);
@@ -100,7 +104,7 @@ class CustodianNetworkTest extends TestCase
         $payload = [];
 
         $response = $this->actingAsJwt(
-            $this->user,
+            $this->admin,
             []
         )
             ->postJson(self::BASE_URL, $payload);
@@ -114,7 +118,7 @@ class CustodianNetworkTest extends TestCase
         ];
 
         $response = $this->actingAsJwt(
-            $this->user,
+            $this->admin,
             []
         )
             ->postJson(self::BASE_URL, $payload);
@@ -126,7 +130,7 @@ class CustodianNetworkTest extends TestCase
         $this->assertEquals($content['name'], $payload['name']);
 
         $response = $this->actingAsJwt(
-            $this->user,
+            $this->admin,
             []
         )
             ->putJson(self::BASE_URL.'/'.$content['id'], [
@@ -150,7 +154,7 @@ class CustodianNetworkTest extends TestCase
         ];
 
         $response = $this->actingAsJwt(
-            $this->user,
+            $this->admin,
             []
         )
             ->postJson(self::BASE_URL, $payload);
@@ -162,7 +166,7 @@ class CustodianNetworkTest extends TestCase
         $this->assertEquals($contentFirst['name'], $payload['name']);
 
         $response = $this->actingAsJwt(
-            $this->user,
+            $this->admin,
             []
         )
             ->deleteJson(self::BASE_URL.'/'.$contentFirst['id']);
@@ -175,6 +179,40 @@ class CustodianNetworkTest extends TestCase
             'id' => $contentFirst['id'],
             'name' => $contentFirst['name'],
         ]);
+    }
+
+    public function test_non_admin_cannot_create_a_custodian_network(): void
+    {
+        $this->actingAsJwt($this->user, [])
+            ->postJson(self::BASE_URL, ['name' => 'Not Allowed'])
+            ->assertStatus(403);
+
+        $this->assertDatabaseMissing('custodian_networks', ['name' => 'Not Allowed']);
+    }
+
+    public function test_non_admin_cannot_update_a_custodian_network(): void
+    {
+        $network = CustodianNetwork::factory()->create();
+
+        $this->actingAsJwt($this->user, [])
+            ->putJson(self::BASE_URL.'/'.$network->id, ['name' => 'Not Allowed'])
+            ->assertStatus(403);
+
+        $this->assertDatabaseHas('custodian_networks', [
+            'id' => $network->id,
+            'name' => $network->name,
+        ]);
+    }
+
+    public function test_non_admin_cannot_delete_a_custodian_network(): void
+    {
+        $network = CustodianNetwork::factory()->create();
+
+        $this->actingAsJwt($this->user, [])
+            ->deleteJson(self::BASE_URL.'/'.$network->id)
+            ->assertStatus(403);
+
+        $this->assertDatabaseHas('custodian_networks', ['id' => $network->id]);
     }
 
     public function test_it_lists_only_the_networks_custodians(): void

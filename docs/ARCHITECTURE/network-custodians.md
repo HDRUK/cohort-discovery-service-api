@@ -23,4 +23,4 @@ An unknown network id fails validation with 422, as `show` does: `ModelBackedReq
 
 The query goes through the network's `custodians()` has-many-through relation. Search (`name`) and sort (`name`) can't be ambiguous across the join, because `custodian_network_has_custodians` has no `name` column. Each custodian in the response carries `laravel_through_key` (the network id), as in `show`.
 
-It sits with the other read routes for networks, so any signed-in user can call it, matching `index` and `show`.
+It sits with the other read routes for networks, so any signed-in user can call it, matching `index` and `show`. Creating, updating and deleting networks, and linking or unlinking custodians, is admin only (`CustodianNetworkPolicy`).

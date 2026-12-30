@@ -8,6 +8,7 @@ use App\Models\CustodianNetwork;
 use App\Services\Activity\ActivityLogger;
 use App\Traits\HelperFunctions;
 use App\Traits\Responses;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Str;
 
@@ -19,6 +20,7 @@ use Str;
  */
 class CustodianNetworkController extends Controller
 {
+    use AuthorizesRequests;
     use HelperFunctions;
     use Responses;
 
@@ -216,11 +218,14 @@ class CustodianNetworkController extends Controller
      *         @OA\JsonContent(ref="#/components/schemas/CustodianNetwork")
      *     ),
      *
+     *     @OA\Response(response=403, description="Admin only"),
      *     @OA\Response(response=422, description="Validation error")
      * )
      */
     public function store(ModelBackedRequest $request, ActivityLogger $activityLogger): JsonResponse
     {
+        $this->authorize('manage', CustodianNetwork::class);
+
         $validated = $request->validated();
 
         try {
@@ -268,6 +273,7 @@ class CustodianNetworkController extends Controller
      *         @OA\JsonContent(ref="#/components/schemas/CustodianNetwork")
      *     ),
      *
+     *     @OA\Response(response=403, description="Admin only"),
      *     @OA\Response(response=404, description="Not found"),
      *     @OA\Response(response=422, description="Validation error")
      * )
@@ -277,6 +283,8 @@ class CustodianNetworkController extends Controller
         int $id,
         ActivityLogger $activityLogger
     ): JsonResponse {
+        $this->authorize('manage', CustodianNetwork::class);
+
         $validated = $request->validated();
 
         try {
@@ -318,6 +326,7 @@ class CustodianNetworkController extends Controller
      *     ),
      *
      *     @OA\Response(response=200, description="Deleted"),
+     *     @OA\Response(response=403, description="Admin only"),
      *     @OA\Response(response=404, description="Not found")
      * )
      */
@@ -326,6 +335,8 @@ class CustodianNetworkController extends Controller
         int $id,
         ActivityLogger $activityLogger
     ): JsonResponse {
+        $this->authorize('manage', CustodianNetwork::class);
+
         $validated = $request->validated();
 
         try {

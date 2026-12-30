@@ -286,12 +286,47 @@ class CustodianController extends Controller
         }
     }
 
+    /**
+     * @OA\Post(
+     *     path="/api/v1/custodians/{custodianId}/networks/{networkId}",
+     *     summary="Link a custodian to a network, removing it from any other network",
+     *     tags={"Custodians"},
+     *
+     *     @OA\Parameter(
+     *         name="custodianId",
+     *         in="path",
+     *         required=true,
+     *
+     *         @OA\Schema(type="integer")
+     *     ),
+     *
+     *     @OA\Parameter(
+     *         name="networkId",
+     *         in="path",
+     *         required=true,
+     *
+     *         @OA\Schema(type="integer")
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Custodian linked to the network",
+     *
+     *         @OA\JsonContent(ref="#/components/schemas/CustodianNetworkHasCustodian")
+     *     ),
+     *
+     *     @OA\Response(response=400, description="Custodian or network not found"),
+     *     @OA\Response(response=403, description="Admin only")
+     * )
+     */
     public function linkToNetwork(
         Request $request,
         int $custodianId,
         int $networkId,
         ActivityLogger $activityLogger
     ): JsonResponse {
+        $this->authorize('manage', CustodianNetwork::class);
+
         try {
             $custodian = Custodian::findOrFail($custodianId);
             $network = CustodianNetwork::findOrFail($networkId);
@@ -328,12 +363,41 @@ class CustodianController extends Controller
         }
     }
 
+    /**
+     * @OA\Delete(
+     *     path="/api/v1/custodians/{custodianId}/networks/{networkId}",
+     *     summary="Unlink a custodian from a network",
+     *     tags={"Custodians"},
+     *
+     *     @OA\Parameter(
+     *         name="custodianId",
+     *         in="path",
+     *         required=true,
+     *
+     *         @OA\Schema(type="integer")
+     *     ),
+     *
+     *     @OA\Parameter(
+     *         name="networkId",
+     *         in="path",
+     *         required=true,
+     *
+     *         @OA\Schema(type="integer")
+     *     ),
+     *
+     *     @OA\Response(response=200, description="Custodian unlinked from the network"),
+     *     @OA\Response(response=400, description="Custodian or network not found"),
+     *     @OA\Response(response=403, description="Admin only")
+     * )
+     */
     public function unlinkFromNetwork(
         Request $request,
         int $custodianId,
         int $networkId,
         ActivityLogger $activityLogger
     ): JsonResponse {
+        $this->authorize('manage', CustodianNetwork::class);
+
         try {
             $custodian = Custodian::findOrFail($custodianId);
             $network = CustodianNetwork::findOrFail($networkId);

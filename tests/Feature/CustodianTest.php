@@ -340,6 +340,51 @@ class CustodianTest extends TestCase
         ]);
     }
 
+    public function test_custodian_member_cannot_link_their_custodian_to_a_network(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $member = User::factory()->create();
+        $member->custodians()->attach($custodian->id);
+
+        $currentNetwork = CustodianNetwork::factory()->create();
+        $otherNetwork = CustodianNetwork::factory()->create();
+        CustodianNetworkHasCustodian::create([
+            'custodian_id' => $custodian->id,
+            'network_id' => $currentNetwork->id,
+        ]);
+
+        $this->actingAsJwt($member, [])
+            ->postJson($this->url.'/'.$custodian->id.'/networks/'.$otherNetwork->id)
+            ->assertStatus(403);
+
+        $this->assertEquals(
+            [$currentNetwork->id],
+            CustodianNetworkHasCustodian::where('custodian_id', $custodian->id)->pluck('network_id')->all()
+        );
+    }
+
+    public function test_custodian_member_cannot_unlink_their_custodian_from_a_network(): void
+    {
+        $custodian = Custodian::factory()->create();
+        $member = User::factory()->create();
+        $member->custodians()->attach($custodian->id);
+
+        $network = CustodianNetwork::factory()->create();
+        CustodianNetworkHasCustodian::create([
+            'custodian_id' => $custodian->id,
+            'network_id' => $network->id,
+        ]);
+
+        $this->actingAsJwt($member, [])
+            ->deleteJson($this->url.'/'.$custodian->id.'/networks/'.$network->id)
+            ->assertStatus(403);
+
+        $this->assertDatabaseHas('custodian_network_has_custodians', [
+            'custodian_id' => $custodian->id,
+            'network_id' => $network->id,
+        ]);
+    }
+
     public function test_one_custodian_cannot_update_another_custodian(): void
     {
         $custodians = Custodian::factory(2)->create();
